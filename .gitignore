@@ -1,0 +1,13 @@
+# Local editor, OS, and validation files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+__pycache__/
+*.pyc
+
+# Local configuration and captures
+.env
+.env.*
+*.pcap
+*.pcapng

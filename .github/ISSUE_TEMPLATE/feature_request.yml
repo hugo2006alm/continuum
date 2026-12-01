@@ -1,0 +1,23 @@
+name: Feature request
+description: Propose a scoped improvement or interoperability goal.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and use case
+      description: Explain what a user would need to do and why.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Proposed behavior
+      description: Describe the expected behavior and, where relevant, the macOS reference.
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints and validation
+      description: Describe any privacy, licensing, or hardware constraints and how the behavior could be verified.

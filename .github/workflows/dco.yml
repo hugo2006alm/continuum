@@ -1,0 +1,32 @@
+name: Trusted DCO
+
+# GitHub loads this workflow from the base branch. No PR files are checked
+# out or executed. The validator uses only GitHub's PR commit metadata.
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions: {}
+
+concurrency:
+  group: dco-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: true
+
+jobs:
+  dco:
+    name: DCO metadata validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 .github/scripts/validate_dco.py
+        env:
+          GH_TOKEN: ${{ github.token }}
