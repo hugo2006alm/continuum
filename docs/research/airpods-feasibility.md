@@ -53,4 +53,4 @@ Windows Bluetooth Classic uses A2DP for stereo playback and HFP for bidirectiona
 | Laptop | Local inventory found Windows 11 25H2 build 26200.9974, integrated RZ616 Bluetooth(R) Adapter, USB 0489:E0D8 interface 00, driver 25.40.2.225, device status OK. |
 | Reference | Assume zero Mac access. Desktop adapter unavailable and outside the current bench. |
 
-WPods lists a different RZ616 USB ID, 0E8D:0616, with Pro 2 and Pro 3. That is family-level evidence. No physical Continuum switching or audio run has yet been recorded on the exact bench. The [handoff](airpods-handoff.md) specifies how to collect the first result.
+WPods lists a different RZ616 USB ID, 0E8D:0616, with Pro 2 and Pro 3. That is family-level evidence. No physical Continuum switching or audio run has yet been recorded on the exact bench. The [EXP-001 procedure](experiments/exp-001-stock-bluetooth-procedure.md) specifies how to collect the first result.
