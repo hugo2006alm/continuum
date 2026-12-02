@@ -4,6 +4,8 @@ Continuum aims to bring seamless Apple ecosystem interoperability to Windows. It
 
 The first planned module focuses on AirPods. Goals include native-style automatic switching, simultaneous Bluetooth connections where hardware permits, intelligent audio arbitration across devices, and high-quality bidirectional audio. Native macOS behavior is the functional benchmark.
 
+The initial AirPods module requires installation on Windows only. The iPhone must use native OS functionality. An iOS app, jailbreak, sideloading, Shortcuts, intermediary Mac or mandatory cloud server cannot be a deployment prerequisite. Any exception requires explicit founder approval. See the [Phase 1A investigation](docs/research/phase-1a/README.md) for feasibility and open validation gates.
+
 | Status | Meaning | Current scope |
 | --- | --- | --- |
 | Planned | Accepted goal without a working implementation | AirPods interoperability goals above |
