@@ -1,5 +1,7 @@
 # EXP-007 — A3439 Classic accessory control transport
 
+The [offline gate B preparation](exp-007-b-offline-2026-12-04.md) records the positive local L2CAP socket creation, its limits, synthetic broker tests and the blocked physical trial.
+
 **Status.** The [read-only result](exp-007-readonly-transport-2026-12-02.md) completed A1. Two fresh SDP search patterns returned the AAP service class with explicit L2CAP PSM `0x1001` on A3439. Discovery required no manual Windows connection. The [A0 inventory](exp-007-a0-service-eligibility-2026-12-02.md) found a present AAP service node with no reported driver binding, supporting D2 eligibility for review. B and C are separate future experiments that require approval. Discovery neither installed a driver nor opened an application-service channel.
 
 Use the owner’s paired A3439 on firmware 9B47 and RZ616 laptop. Preserve the normal host identity, pairing and security settings. Use a test clip, record existing route and wear state, and start without an active call. Record adapter/driver version and relevant third-party software. Desktop SoundStage nodes belong to a different bench. Track the selected accessory locally in memory and use a temporary alias in results.
