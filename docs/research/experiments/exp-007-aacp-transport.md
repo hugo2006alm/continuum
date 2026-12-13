@@ -1,5 +1,7 @@
 # EXP-007 — A3439 Classic accessory control transport
 
+**New candidate route (2026-12-13, planned only):** [host WinUSB, user-mode stack and one Linux VM peer](exp-007-b-usermode-route-2026-12-13.md). It adds a route and supersedes the two-VM lab control only. Gate B stays blocked and KMDF stays deferred.
+
 The [offline gate B preparation](exp-007-b-offline-2026-12-04.md) records the positive local L2CAP socket creation, its limits, synthetic broker tests and the blocked physical trial.
 
 **Status.** The [read-only result](exp-007-readonly-transport-2026-12-02.md) completed A1. Two fresh SDP search patterns returned the AAP service class with explicit L2CAP PSM `0x1001` on A3439. Discovery required no manual Windows connection. The [A0 inventory](exp-007-a0-service-eligibility-2026-12-02.md) found a present AAP service node with no reported driver binding, supporting D2 eligibility for review. B and C are separate future experiments that require approval. Discovery neither installed a driver nor opened an application-service channel.
