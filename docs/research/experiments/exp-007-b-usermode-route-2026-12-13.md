@@ -1,6 +1,6 @@
 # EXP-007 B, candidate route D4: host WinUSB and user-mode stack, one Linux VM peer (2026-12-13)
 
-**Status: candidate architecture, offline review only. Nothing in this document is implemented, tested or validated.** No radio was opened, no driver was assigned and no Bluetooth channel was created for this review. The AAP channel has **not** been opened by any route. Gate B stays blocked. Gate C needs separate approval. The KMDF decision stays deferred. [Tracking issue](https://github.com/hugo2006alm/continuum/issues/3) · [PR 11](https://github.com/hugo2006alm/continuum/pull/11)
+**Status: candidate architecture, offline review only. Nothing in this document is implemented, tested or validated.** No radio was opened, no driver was assigned and no Bluetooth channel was created for this review. The AAP channel has **not** been opened by any route. Gate B stays blocked. Gate C needs separate approval. **Update:** the [first physical probe](exp-007-b-d4-probe-2026-12-13.md) assigned WinUSB successfully, restored cleanly, and got no HCI reply from the radio (unresolved). The KMDF decision stays deferred. [Tracking issue](https://github.com/hugo2006alm/continuum/issues/3) · [PR 11](https://github.com/hugo2006alm/continuum/pull/11)
 
 This record adds a route. It does not delete earlier ones. Prior records remain valid history: [offline B preparation](exp-007-b-offline-2026-12-04.md), [transport plan](exp-007-aacp-transport.md) and the [Phase 1A driver comparison](../phase-1a/windows.md) (D1 to D3).
 
