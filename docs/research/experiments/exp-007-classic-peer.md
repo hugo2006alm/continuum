@@ -4,6 +4,8 @@ Status: an unbonded Windows initiation probe and a virtual Linux control have be
 
 Test whether the stock Windows provider can initiate and complete a Classic L2CAP channel to a controlled Linux listener at PSM `0x1001`. The PSM is supplied directly. The listener registers no SDP record, advertises no accessory service, and exchanges no application data. This procedure uses only founder-approved, owner-controlled radios. KMDF development remains deferred. [EXP-007 transport gates](exp-007-aacp-transport.md)
 
+For the remaining physical legs, see the [readiness and offline evidence review](exp-007-physical-readiness.md). It does not record a new experiment or authorize hardware work.
+
 ## Starting evidence and bind choice
 
 The independent local probe selected `MSAFD L2CAP [Bluetooth]` on a stream socket. Both `SO_BTH_AUTHENTICATE` and `SO_BTH_ENCRYPT` returned `WSAENOPROTOOPT` (10042) at both `SOL_RFCOMM` and `SOL_L2CAP`. A separate wildcard local bind on a fresh socket returned `WSAENETDOWN` (10050). The RFCOMM controls accepted the options and bind. No remote connection was attempted. [Independent result in issue #3](https://github.com/hugo2006alm/continuum/issues/3#issuecomment-7409439657)

@@ -15,6 +15,8 @@
 
 Published playback reference: six-chirp runs at 256 kbps with 50 ms source reserve yielded median 273.3/280.4 ms AAC and 241.0/243.8 ms AAC-ELD, including uncalibrated external microphone input. Independent 30-minute capture with one initial discontinuity does not establish synchronized drift or macOS parity. Apple reports gaming-specific higher-quality voice under particular conditions. Codec name alone cannot establish equal mic processing, device latency or operating mode. [WINDOWS-VALIDATION.md L90–155](https://github.com/Ripthulhu/ntpods/blob/97b7bb685f47a1207a9375ca1cc0bfc982756d5e/docs/WINDOWS-VALIDATION.md#L90-L155) · [Apple, gaming voice, June 2024](https://www.apple.com/newsroom/2024/06/airpods-introduce-convenient-ways-to-communicate-and-interact/)
 
+The [strict v1.0 audio parity test sequence](strict-parity.md#high-quality-simultaneous-stereo-and-airpods-mic-35) distinguishes endpoint format from simultaneous acoustic stereo and capture provenance. External mic or HFP fallback is not the accepted stable v1.0.
+
 ## Codec decisions pending negotiation evidence
 
 | Component | Profiles, roles and deployment implications |
