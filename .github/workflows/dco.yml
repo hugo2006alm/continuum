@@ -1,7 +1,8 @@
 name: Trusted DCO
 
 # GitHub loads this workflow from the base branch. No PR files are checked
-# out or executed. The validator uses only GitHub's PR commit metadata.
+# out or executed. The validator uses authenticated GitHub metadata only.
+# Preserve the existing required status context for DCO or owner AI authority.
 on:
   pull_request_target:
     branches: [main]
