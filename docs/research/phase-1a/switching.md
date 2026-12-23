@@ -27,6 +27,8 @@ sequenceDiagram
 | LibrePods proposed [#949](https://github.com/librepods-org/librepods/pull/949), [#782](https://github.com/librepods-org/librepods/issues/782) | Author reports 104 minutes dual-host and 5/5 joins with Pro 3 on 9B47, modified Pixel and Mac. Distinguishes HFP closure from ACL loss. | Same firmware with A3439, unmodified Windows identity and iPhone. Timer/regression cause across models unresolved. |
 | Apple switching documentation | Apple describes active-conversation protection and per-host automatic/last-connected preference. Some move-back instructions specifically concern cars/speakers. [Apple, Switch automatically](https://support.apple.com/en-us/104988) | No blanket priority rule for two cross-platform calls. |
 
+The [strict v1.0 parity research refresh](strict-parity.md#native-iphone-notice-and-return-32) distinguishes the iOS 27 AirPods-native return notice from car/speaker routing, and records the newer #979 upstream caveats. Native iPhone notice and functional return now remain mandatory release gates.
+
 ## Proposed policy and falsifiers
 
 ```mermaid
