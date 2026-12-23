@@ -56,4 +56,6 @@ INFERRED race to test: podsd arms a reclaim window on reconnect/insertion. A rev
 | Phone call ends | Restore only if Discord remains active, previous route was PC, policy permits and there was no intervening manual override. | Test Discord still active, already ended and manually moved; count double switches. |
 | New desktop call while iPhone call active | Protect known or ambiguous remote conversation; offer manual selection. | Repeat reverse order, headset removed/reinserted, PC startup and app notification. |
 
+The [EXP-008 passive Windows observer and shadow replay](../experiments/exp-008-audio-intent-shadow.md) specifies supported observation boundaries and conservative synthetic state/call/return guards. It is not a native implementation or accepted architecture; remote call truth, real handoff and timing remain unproven.
+
 No published measurement here establishes macOS timing or arbitration for this exact matrix. Keep outcome, inferred intent, local state and user preference as separate columns.
