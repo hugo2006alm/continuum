@@ -5,11 +5,14 @@ from copy import deepcopy
 from dataclasses import replace
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 import release_evidence as evidence
 
@@ -287,6 +290,140 @@ class EvidenceIntakeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("No release decision", result.stdout)
         self.assertNotIn("PRIVATE-NOT-TO-BE-PRINTED", result.stdout + result.stderr)
+
+
+class EvidenceFileReadTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.directory = Path(tmp.name)
+        self.path = self.directory / "approved-route.receipt"
+        self.data = b"static synthetic bytes"
+        self.path.write_bytes(self.data)
+
+    def read(self, *, digest=True):
+        return evidence._read(self.directory, self.path.name, 1024, digest=digest)
+
+    def test_static_file_with_distinct_creation_and_last_write_times(self):
+        # Do not rely on clock resolution or a sleep to make the two differ.
+        os.utime(self.path, ns=(1_700_000_000_000_000_000,) * 2)
+        self.assertEqual(self.read(), sha(self.data))
+        self.assertEqual(self.read(digest=False), self.data)
+
+    def test_windows_cross_api_identity_does_not_use_ambiguous_ctime(self):
+        fields = dict(st_dev=7, st_ino=13, st_size=24, st_mtime_ns=300,
+                      st_ctime_ns=100, st_birthtime_ns=100, st_nlink=1,
+                      st_mode=0o100600, st_file_attributes=32, st_reparse_tag=0)
+        initial = SimpleNamespace(**fields)
+        opened = SimpleNamespace(**(fields | {"st_ctime_ns": 300}))
+        self.assertEqual(evidence._windows_cross_file_id(initial),
+                         evidence._windows_cross_file_id(opened))
+        self.assertNotEqual(evidence._file_id(initial), evidence._file_id(opened))
+        for field in ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_birthtime_ns",
+                      "st_nlink", "st_file_attributes", "st_reparse_tag"):
+            with self.subTest(field=field):
+                changed = SimpleNamespace(**(fields | {field: fields[field] + 1}))
+                self.assertNotEqual(evidence._windows_cross_file_id(initial),
+                                     evidence._windows_cross_file_id(changed))
+        for missing in ({"st_dev": 0}, {"st_ino": 0}, {"st_birthtime_ns": None},
+                        {"st_file_attributes": None}, {"st_reparse_tag": None}):
+            with self.subTest(missing=missing), self.assertRaisesRegex(
+                evidence.InvalidKit, "Windows file identity unavailable"
+            ):
+                evidence._windows_cross_file_id(SimpleNamespace(**(fields | missing)))
+
+    def test_replacement_between_lstat_and_open_rejected_before_hashing(self):
+        other = self.directory / "same-content-other-object"
+        other.write_bytes(self.data)
+        now = self.path.stat()
+        os.utime(other, ns=(now.st_atime_ns, now.st_mtime_ns))
+        actual_open = evidence._open_readonly
+
+        def swap(path):
+            os.replace(other, path)
+            return actual_open(path)
+
+        with mock.patch.object(evidence, "_open_readonly", side_effect=swap), \
+             mock.patch.object(evidence.hashlib, "sha256") as hash_factory:
+            with self.assertRaisesRegex(evidence.InvalidKit, "file changed before read"):
+                self.read()
+            hash_factory.assert_not_called()
+
+    def test_reparse_swap_between_lstat_and_open_rejected_before_hashing(self):
+        other = self.directory / "other-object"
+        other.write_bytes(self.data)
+        symlink = self.directory / "temporary-link"
+        try:
+            symlink.symlink_to(other)
+        except OSError:
+            self.skipTest("symlinks unavailable")
+        actual_open = evidence._open_readonly
+
+        def swap(path):
+            os.replace(symlink, path)
+            return actual_open(path)
+
+        with mock.patch.object(evidence, "_open_readonly", side_effect=swap), \
+             mock.patch.object(evidence.hashlib, "sha256") as hash_factory:
+            with self.assertRaises(evidence.InvalidKit):
+                self.read()
+            hash_factory.assert_not_called()
+
+    @unittest.skipIf(os.name == "nt", "Windows sharing prevents this replacement; tested separately")
+    def test_path_replaced_while_original_descriptor_remains_open(self):
+        other = self.directory / "same-content-other-object"
+        other.write_bytes(self.data)
+        actual_fstat = os.fstat
+        calls = 0
+
+        def replace_before_final_path_check(fd):
+            nonlocal calls
+            observed = actual_fstat(fd)
+            calls += 1
+            if calls == 2:
+                os.replace(other, self.path)
+            return observed
+
+        with mock.patch.object(evidence.os, "fstat", side_effect=replace_before_final_path_check):
+            with self.assertRaisesRegex(evidence.InvalidKit, "file path changed during read"):
+                self.read()
+
+    @unittest.skipIf(os.name == "nt", "Windows sharing prevents data write; tested separately")
+    def test_in_place_same_size_data_change_with_restored_mtime_rejected(self):
+        initial = self.path.stat()
+        original_fstat = os.fstat
+        calls = 0
+
+        def mutate_after_open(fd):
+            nonlocal calls
+            observed = original_fstat(fd)
+            calls += 1
+            if calls == 1:
+                self.path.write_bytes(b"!" * len(self.data))
+                os.utime(self.path, ns=(initial.st_atime_ns, initial.st_mtime_ns))
+            return observed
+
+        with mock.patch.object(evidence.os, "fstat", side_effect=mutate_after_open):
+            with self.assertRaisesRegex(evidence.InvalidKit, "file changed during read"):
+                self.read()
+
+    @unittest.skipUnless(os.name == "nt", "native Windows share mode")
+    def test_windows_read_handle_denies_concurrent_data_write_and_replacement(self):
+        other = self.directory / "other-object"
+        other.write_bytes(b"not the original")
+        with os.fdopen(evidence._open_readonly(self.path), "rb") as stream:
+            with self.assertRaises(OSError):
+                self.path.write_bytes(b"write must not happen")
+            with self.assertRaises(OSError):
+                os.replace(other, self.path)
+            self.assertEqual(stream.read(), self.data)
+        self.assertEqual(self.read(), sha(self.data))
+
+    @unittest.skipUnless(os.name == "nt", "native Windows BasicInfo stamp")
+    def test_windows_native_metadata_mismatch_still_rejected(self):
+        with mock.patch.object(evidence, "_windows_handle_stamp", side_effect=[(1, 2, 3, 32), (1, 2, 4, 32)]):
+            with self.assertRaisesRegex(evidence.InvalidKit, "native file metadata changed"):
+                self.read()
 
 
 if __name__ == "__main__":
