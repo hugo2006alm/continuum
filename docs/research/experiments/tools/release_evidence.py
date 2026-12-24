@@ -92,8 +92,101 @@ def _reparse(info: os.stat_result) -> bool:
                 getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
 
 
-def _file_id(info: os.stat_result) -> tuple[int, ...]:
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+def _file_id(info: os.stat_result) -> tuple:
+    # Compare like APIs (path -> path or descriptor -> descriptor). Keep
+    # ctime checks on each, including platforms where it is creation time.
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
+            info.st_ctime_ns, info.st_nlink, stat.S_IFMT(info.st_mode),
+            getattr(info, "st_birthtime_ns", None),
+            getattr(info, "st_file_attributes", None),
+            getattr(info, "st_reparse_tag", None))
+
+
+def _windows_cross_file_id(info: os.stat_result) -> tuple:
+    # Windows path stat and fd stat need not give the same st_ctime. Use
+    # volume/file index plus the documented creation time and data metadata
+    # for the cross-API comparison, and compare ctime within each API.
+    birth = getattr(info, "st_birthtime_ns", None)
+    _require(info.st_dev != 0 and info.st_ino != 0 and birth is not None
+             and getattr(info, "st_file_attributes", None) is not None
+             and getattr(info, "st_reparse_tag", None) is not None,
+             "Windows file identity unavailable (requires supported filesystem and Python 3.12+)")
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, birth,
+            info.st_nlink, stat.S_IFMT(info.st_mode),
+            getattr(info, "st_file_attributes", None),
+            getattr(info, "st_reparse_tag", None))
+
+
+def _ordinary_file(info: os.stat_result) -> bool:
+    return stat.S_ISREG(info.st_mode) and not _reparse(info)
+
+
+def _open_readonly(path: Path) -> int:
+    if os.name != "nt":
+        flags = os.O_RDONLY
+        for option in ("O_BINARY", "O_NOFOLLOW", "O_NONBLOCK"):
+            flags |= getattr(os, option, 0)
+        return os.open(path, flags)
+
+    # Windows has no POSIX O_NOFOLLOW. Open the final reparse point itself
+    # instead of following it. This is a static-kit reviewer, so deny
+    # sharing for writes/deletion while reading. No privilege, no execution.
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateFileW
+    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                       wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    create.restype = wintypes.HANDLE
+    close = kernel.CloseHandle
+    close.argtypes = [wintypes.HANDLE]
+    close.restype = wintypes.BOOL
+    generic_read, file_share_read, open_existing = 0x80000000, 0x1, 3
+    open_reparse_point = 0x00200000  # FILE_FLAG_OPEN_REPARSE_POINT
+    handle = create(str(path), generic_read, file_share_read, None,
+                    open_existing, open_reparse_point, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        # Ownership transfers to the descriptor on success.
+        return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except BaseException:
+        close(handle)
+        raise
+
+
+def _windows_handle_stamp(fd: int) -> tuple:
+    # A same-handle native check ensures that the object itself is an
+    # ordinary disk file, and observes metadata ChangeTime independently of
+    # Python's ambiguous Windows st_ctime. LastAccessTime is intentionally
+    # excluded: the act of reading may update it.
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+
+    class BasicInfo(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_longlong) for name in (
+            "CreationTime", "LastAccessTime", "LastWriteTime", "ChangeTime")
+        ] + [("FileAttributes", wintypes.DWORD)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    file_type = kernel.GetFileType
+    file_type.argtypes = [wintypes.HANDLE]
+    file_type.restype = wintypes.DWORD
+    get_info = kernel.GetFileInformationByHandleEx
+    get_info.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
+    get_info.restype = wintypes.BOOL
+    handle = msvcrt.get_osfhandle(fd)
+    _require(file_type(handle) == 1, "expected ordinary disk file")
+    info = BasicInfo()
+    if not get_info(handle, 0, ctypes.byref(info), ctypes.sizeof(info)):
+        raise ctypes.WinError(ctypes.get_last_error())  # FileBasicInfo
+    _require(not (info.FileAttributes & (stat.FILE_ATTRIBUTE_DIRECTORY |
+                                         stat.FILE_ATTRIBUTE_REPARSE_POINT)),
+             "expected ordinary disk file")
+    return (info.CreationTime, info.LastWriteTime, info.ChangeTime, info.FileAttributes)
 
 
 def _read(directory: Path, name: str, limit: int, *, digest: bool = True) -> bytes | str:
@@ -101,30 +194,35 @@ def _read(directory: Path, name: str, limit: int, *, digest: bool = True) -> byt
     path = directory / name
     try:
         initial = path.lstat()
-        _require(stat.S_ISREG(initial.st_mode) and not _reparse(initial),
-                 f"{name}: expected ordinary file")
+        _require(_ordinary_file(initial), f"{name}: expected ordinary file")
         _require(0 < initial.st_size <= limit, f"{name}: size outside experiment bounds")
-        flags = os.O_RDONLY
-        for option in ("O_BINARY", "O_NOFOLLOW", "O_NONBLOCK"):
-            flags |= getattr(os, option, 0)
-        with os.fdopen(os.open(path, flags), "rb") as stream:
+        with os.fdopen(_open_readonly(path), "rb") as stream:
             opened = os.fstat(stream.fileno())
-            _require(_file_id(initial) == _file_id(opened) and stat.S_ISREG(opened.st_mode),
+            windows = os.name == "nt"
+            cross_id = _windows_cross_file_id if windows else _file_id
+            _require(_ordinary_file(opened) and cross_id(initial) == cross_id(opened),
                      f"{name}: file changed before read")
+            native_stamp = _windows_handle_stamp(stream.fileno()) if windows else None
             if digest:
                 hasher = hashlib.sha256()
                 remaining = opened.st_size
                 while remaining:
                     chunk = stream.read(min(remaining, 1024 * 1024))
                     _require(bool(chunk), f"{name}: unexpected end of file")
-                    remaining -= len(chunk)
                     hasher.update(chunk)
+                    remaining -= len(chunk)
                 result = hasher.hexdigest()
             else:
                 result = stream.read(opened.st_size)
                 _require(len(result) == opened.st_size, f"{name}: unexpected end of file")
             _require(not stream.read(1) and _file_id(opened) == _file_id(os.fstat(stream.fileno())),
                      f"{name}: file changed during read")
+            if windows:
+                _require(native_stamp == _windows_handle_stamp(stream.fileno()),
+                         f"{name}: native file metadata changed during read")
+            final = path.lstat()
+            _require(_ordinary_file(final) and _file_id(initial) == _file_id(final),
+                     f"{name}: file path changed during read")
             return result
     except OSError:
         raise InvalidKit(f"{name}: cannot read evidence file") from None

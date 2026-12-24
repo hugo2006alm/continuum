@@ -180,6 +180,32 @@ python3 docs/research/experiments/tools/release_evidence.py KIT_DIRECTORY \
   allowed when applicable, but use distinct receipts with the actual
   scope and links to the original evidence; duplicate gate or digest is
   an invalid kit. A claimed UTC time is not a trusted timestamp.
+- Native Windows portability correction, 2026-12-24: the previous
+  path `lstat` versus open `fstat` comparison included `st_ctime_ns`.
+  A static synthetic file on Windows 11 / NTFS / Python 3.14.5 showed
+  distinct values for that field even when volume, file index, size,
+  creation time and last-write time agreed. This rejected ordinary kits
+  before hashing. The cross-API Windows identity now compares the
+  documented volume/file index, `st_birthtime_ns`, size, last-write time,
+  link count, type and attributes. Missing stable identity or creation-time
+  support fails closed; use a local supported filesystem and Python 3.12+.
+  The full same-API path/path and descriptor/descriptor checks still
+  include `ctime`. On Windows, use a read-only `CreateFileW` handle with
+  `FILE_FLAG_OPEN_REPARSE_POINT` at the final path component, permit only
+  read sharing, verify ordinary disk-file attributes and compare native
+  `FileBasicInfo` change/write/creation metadata before and after the
+  bounded read. A changed path, mismatched object, reparse point, concurrent
+  data writer, incompatible share or missing supported metadata rejects the
+  kit; no retry or fallback to less complete identity is provided. These
+  checks are conservative observations on a static, local trusted kit,
+  not authenticated origin, an atomic snapshot of all kit files, hostile
+  parent-directory confinement, nor a defence against every attribute-only
+  or privileged filesystem operation. Do not review live/mutable, remote,
+  cloud-placeholder or untrusted archive locations. The synthetic
+  substitution, symlink, identity and sharing regressions do not establish
+  product operation or physical parity. See [Python `os.stat_result`](https://docs.python.org/3.14/library/os.html#os.stat_result),
+  [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew),
+  [FILE_BASIC_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_basic_info).
 - Invalid schema, input, anchor, detectable transplants or byte mismatch
   return exit 2. Any missing or nonpassing receipt returns exit 1 if
   otherwise well-formed. Exit 0 means no structural issues were detected
