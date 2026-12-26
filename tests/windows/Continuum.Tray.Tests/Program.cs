@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-3.0-only
+using Continuum.Tray;
+
+internal static class Program
+{
+    [STAThread]
+    private static int Main()
+    {
+        Application.EnableVisualStyles();
+        string? endpoint = "Speakers (Test)";
+        int settingsClicks = 0;
+        int exits = 0;
+        var errors = new List<string>();
+        using var menu = new TrayMenu(() => endpoint, () => settingsClicks++, () => exits++, errors.Add);
+        menu.RefreshStatus();
+        Equal("Speakers (Test)", menu.Items["status"]!.Text, "Known endpoint");
+        endpoint = null;
+        menu.RefreshStatus();
+        Equal("Unknown / unavailable", menu.Items["status"]!.Text, "No stale endpoint");
+        endpoint = "\r\n\t";
+        menu.RefreshStatus();
+        Equal("Unknown / unavailable", menu.Items["status"]!.Text, "Blank endpoint");
+        endpoint = "Headset &Speakers";
+        menu.RefreshStatus();
+        Equal("Headset &&Speakers", menu.Items["status"]!.Text, "Literal ampersand display");
+        Equal(false, Control.IsMnemonic('S', menu.Items["status"]!.Text), "No competing device-name mnemonic");
+        Equal(true, string.IsNullOrEmpty(menu.Items["status"]!.AccessibilityObject.KeyboardShortcut), "No status accessibility shortcut");
+        Equal("Headset &Speakers", menu.Items["status"]!.AccessibleName, "Literal accessible ampersand");
+        endpoint = "A\u2028B\u2029C\u202eD\u2066E\u2069F 👩‍💻";
+        menu.RefreshStatus();
+        Equal("A B C D E F 👩‍💻", menu.Items["status"]!.Text, "Normalize line, paragraph and bidi controls; preserve emoji joiner");
+        Equal("A B C D E F 👩‍💻", menu.Items["status"]!.AccessibleName, "Safe literal accessible endpoint");
+        endpoint = "A\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u206a\u206b\u206c\u206d\u206e\u206fB";
+        menu.RefreshStatus();
+        Equal("A" + new string(' ', 18) + "B", menu.Items["status"]!.Text, "All targeted bidi controls removed from display");
+        endpoint = "A\u200cB 👩‍💻";
+        menu.RefreshStatus();
+        Equal("A\u200cB 👩‍💻", menu.Items["status"]!.Text, "Preserve Unicode joining characters");
+        endpoint = new string('&', 73);
+        menu.RefreshStatus();
+        Equal(new string('&', 144) + "…", menu.Items["status"]!.Text, "Escape after bounding");
+        Equal(new string('&', 72) + "…", menu.Items["status"]!.AccessibleName, "Accessible bound uses literal text");
+        endpoint = "  A\r\nB  ";
+        menu.RefreshStatus();
+        Equal("A  B", menu.Items["status"]!.Text, "Single-line endpoint name");
+        endpoint = string.Concat(Enumerable.Repeat("🎧", 73));
+        menu.RefreshStatus();
+        Equal(string.Concat(Enumerable.Repeat("🎧", 72)) + "…", menu.Items["status"]!.Text, "Grapheme-safe bound");
+        Equal(menu.Items["status"]!.Text, menu.Items["status"]!.AccessibleName, "Accessible status");
+        Equal(0, settingsClicks, "Reading status never opens settings");
+        ((ToolStripMenuItem)menu.Items["soundSettings"]!).PerformClick();
+        Equal(1, settingsClicks, "Explicit settings action");
+        Equal(0, errors.Count, "Successful settings action");
+        ((ToolStripMenuItem)menu.Items["exit"]!).PerformClick();
+        Equal(1, exits, "Explicit exit action");
+        using var failingMenu = new TrayMenu(() => null,
+            () => throw new System.ComponentModel.Win32Exception("test-only private details"),
+            () => { }, errors.Add);
+        ((ToolStripMenuItem)failingMenu.Items["soundSettings"]!).PerformClick();
+        Equal(1, errors.Count, "Settings failure uses safe error UI");
+        Equal("Could not open Windows Sound settings. Open Settings > System > Sound manually.", errors[0], "No private exception text");
+
+        // The real adapter is read-only. Report only known/unknown; do not log the device name.
+        using var nativeMenu = new TrayMenu(CoreAudioOutput.ReadDefaultName, () => { }, () => { }, _ => { });
+        nativeMenu.RefreshStatus();
+        string? nativeStatus = nativeMenu.Items["status"]!.Text;
+        if (string.IsNullOrWhiteSpace(nativeStatus)) throw new InvalidOperationException("FAIL: empty native status");
+        Console.WriteLine(nativeStatus == "Unknown / unavailable" ? "Native default: unknown" : "Native default: known");
+        Console.WriteLine("PASS: actual menu model known/unknown, name bounds, accessibility, explicit actions, safe settings failure and native read-only adapter");
+        return 0;
+    }
+
+    private static void Equal<T>(T expected, T actual, string label)
+    {
+        if (!EqualityComparer<T>.Default.Equals(expected, actual))
+            throw new InvalidOperationException($"FAIL: {label}: expected {expected}; received {actual}");
+    }
+}

@@ -9,11 +9,11 @@ The initial AirPods module requires installation on Windows only. The iPhone mus
 | Status | Meaning | Current scope |
 | --- | --- | --- |
 | Planned | Accepted goal without a working implementation | AirPods interoperability goals above |
-| Experimental | Prototype with incomplete behavior or evidence | None published |
+| Experimental | Prototype with incomplete behavior or evidence | [Read-only Windows tray shell](src/windows/README.md); no published binaries |
 | Implemented | Working feature with verification pending | None |
 | Verified | Documented tests pass on the claimed hardware and software | None |
 
-Phase 0 establishes repository governance, security, and contribution policies. There is no application build, installer, compatibility claim, or supported release.
+Phase 0 establishes repository governance, security, and contribution policies. The experimental tray shell has a local build procedure only. There is no supported installer, compatibility claim, or stable release.
 
 See [Contributing](CONTRIBUTING.md), [Governance](GOVERNANCE.md), [Support](SUPPORT.md), [Security](SECURITY.md), and the [engineering policy](docs/policies/engineering.md).
 
