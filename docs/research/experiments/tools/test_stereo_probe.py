@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Controlled digital fixtures only; no device access."""
+
+import io
+import struct
+import subprocess
+import sys
+import unittest
+
+import stereo_probe as probe
+
+
+class StereoTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.wav = probe.stimulus()
+
+    def alter(self, change):
+        result = bytearray(self.wav)
+        for i, (left, right) in enumerate(struct.iter_unpack("<hh", self.wav[44:])):
+            struct.pack_into("<hh", result, 44 + 4*i, *change(i, left, right))
+        return probe.measure(io.BytesIO(result))
+
+    def test_reference(self):
+        report = probe.measure(io.BytesIO(self.wav))
+        self.assertEqual(len(self.wav), 44 + 4*48000*4)
+        self.assertEqual(report["flags"], [])
+        self.assertEqual(report["physical_acceptance"], "HOLD")
+        self.assertEqual([s["side"] for s in report["slots"]], list("LRLR"))
+        self.assertEqual([s["hz"] for s in report["slots"]], [440, 880, 880, 440])
+        self.assertTrue(all(s["worst_db"] is None for s in report["slots"]))
+
+    def test_mono(self):
+        report = self.alter(lambda i, l, r: (l+r, l+r))
+        self.assertEqual(report["flags"], ["leakage"])
+        self.assertEqual(report["slots"][0]["worst_db"], 0)
+
+    def test_swapped(self):
+        self.assertIn("weak_or_absent", self.alter(lambda i, l, r: (r, l))["flags"])
+
+    def test_silence(self):
+        report = self.alter(lambda i, l, r: (0, 0))
+        self.assertEqual(report["flags"], ["weak_or_absent"])
+        self.assertEqual(report["slots"][3]["weak_windows"], 8)
+
+    def test_short_dropout(self):
+        report = self.alter(lambda i, l, r: (0, 0) if 4800 <= i < 9600 else (l, r))
+        self.assertEqual(report["slots"][0]["weak_windows"], 1)
+        self.assertIn("weak_or_absent", report["flags"])
+
+    def test_leakage(self):
+        for divisor in (5, 20):
+            report = self.alter(lambda i, l, r: (l+r//divisor,r+l//divisor))
+            self.assertAlmostEqual(report["slots"][1]["worst_db"],
+                                   13.98 if divisor == 5 else 26.02, delta=0.05)
+            self.assertEqual("leakage" in report["flags"], divisor == 5)
+
+    def test_wrong_tone_same_side(self):
+        report = self.alter(lambda i, l, r: (1000*(-1)**i,0) if i < 48000 else (l, r))
+        self.assertIn("off_tone", report["flags"])
+
+    def test_clipping(self):
+        for rail in (-32768, 32767):
+            report = self.alter(lambda i, l, r: (rail, r) if i == 5000 else (l, r))
+            self.assertIn("rail_sample", report["flags"])
+
+    def test_noncanonical(self):
+        for data in (b"", self.wav[:-1], self.wav+b"X", self.wav[:22]+b"\x01"+self.wav[23:]):
+            with self.assertRaises(ValueError):
+                probe.measure(io.BytesIO(data))
+
+    def test_binary_cli(self):
+        command = [sys.executable, probe.__file__]
+        wav = subprocess.run(command + ["generate"], capture_output=True, check=True).stdout
+        self.assertEqual(wav, self.wav)
+        for data, status in ((wav, 0), (wav[:44] + bytes(768000), 1), (b"PRIVATE_SENTINEL", 2)):
+            result = subprocess.run(command + ["measure"], input=data, capture_output=True)
+            self.assertEqual(result.returncode, status)
+            self.assertNotIn(b"PRIVATE_SENTINEL", result.stdout + result.stderr)
