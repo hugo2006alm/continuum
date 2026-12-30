@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-3.0-only
+using System.ComponentModel;
+using System.Globalization;
+
+namespace Continuum.Tray;
+
+internal sealed class TrayMenu : ContextMenuStrip
+{
+    private readonly Func<string?> readDefaultName;
+    private readonly ToolStripLabel status = new() { Name = "status", Text = "Unknown / unavailable" };
+
+    internal TrayMenu(Func<string?> readDefaultName, Action openSoundSettings, Action exit, Action<string> showError)
+    {
+        this.readDefaultName = readDefaultName;
+        Items.Add(new ToolStripLabel("Windows default multimedia output"));
+        Items.Add(status);
+        Items.Add(new ToolStripSeparator());
+        var settings = new ToolStripMenuItem("Open Windows &Sound settings") { Name = "soundSettings" };
+        settings.Click += (_, _) =>
+        {
+            try
+            {
+                openSoundSettings();
+            }
+            catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
+            {
+                showError("Could not open Windows Sound settings. Open Settings > System > Sound manually.");
+            }
+        };
+        Items.Add(settings);
+        var quit = new ToolStripMenuItem("E&xit Continuum") { Name = "exit" };
+        quit.Click += (_, _) => exit();
+        Items.Add(quit);
+        Opening += (_, _) => RefreshStatus();
+    }
+
+    // Query only when the user opens the menu. Never keep a stale default after failure.
+    internal void RefreshStatus()
+    {
+        var value = readDefaultName();
+        var name = value is null ? "" : string.Concat(value.Select(c => IsUnsafeLabelCharacter(c) ? ' ' : c)).Trim();
+        var literal = "Unknown / unavailable";
+        if (name.Length != 0)
+        {
+            var text = new StringInfo(name);
+            literal = text.LengthInTextElements > 72 ? text.SubstringByTextElements(0, 72) + "…" : name;
+        }
+        // ToolStrip interprets ampersands as mnemonics; accessibility needs the literal name.
+        status.Text = literal.Replace("&", "&&", StringComparison.Ordinal);
+        status.AccessibleName = literal;
+    }
+    // Keep ZWJ/ZWNJ and ordinary Unicode text; only remove display-changing controls.
+    private static bool IsUnsafeLabelCharacter(char value) =>
+        char.IsControl(value) || value is '\u2028' or '\u2029' or '\u061c' or '\u200e' or '\u200f'
+        or >= '\u202a' and <= '\u202e' or >= '\u2066' and <= '\u206f';
+}
