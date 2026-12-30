@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""EXP-004A synthetic stereo calibration; no playback, recording or devices."""
+
+import argparse
+import io
+import json
+import math
+import struct
+import sys
+import wave
+
+RATE = 48000
+WINDOW = RATE // 10
+# Each side receives both tones; the second pair reverses the coding.
+SLOTS = ((0, 440), (1, 880), (0, 880), (1, 440))
+NBYTES = RATE * 4 * len(SLOTS)
+
+
+def _header():
+    return struct.pack('<4sI4s4sIHHIIHH4sI', b'RIFF', 36 + NBYTES, b'WAVE',
+                       b'fmt ', 16, 1, 2, RATE, RATE*4, 4, 16, b'data', NBYTES)
+
+
+def stimulus():
+    output = io.BytesIO()
+    with wave.open(output, "wb") as wav:
+        wav.setparams((2, 2, RATE, 0, "NONE", "not compressed"))
+        for side, hz in SLOTS:
+            data = bytearray(RATE * 4)
+            for i in range(RATE):
+                ramp = min(i, RATE - 1 - i, 480) / 480
+                value = round(4096 * ramp * math.sin(math.tau * hz * i / RATE))
+                struct.pack_into("<h", data, 4*i + 2*side, value)
+            wav.writeframesraw(data)
+    return output.getvalue()
+
+
+def _basis(hz):
+    phase = [math.tau * hz * i / RATE for i in range(WINDOW)]
+    return [math.sin(x) for x in phase], [math.cos(x) for x in phase]
+
+
+def _tone_energy(samples, basis):
+    # Both tones span an integer number of cycles per window.
+    return 2 * sum(math.fsum(x*y for x, y in zip(samples, axis))**2
+                   for axis in basis) / WINDOW
+
+
+def measure(stream):
+    data = stream.read(NBYTES + 45)
+    if len(data) != NBYTES + 44 or data[:44] != _header():
+        raise ValueError("expected canonical four-second stereo PCM")
+    flags = set()
+    rows = []
+    for index, (side, hz) in enumerate(SLOTS):
+        block = data[44 + index*RATE*4:44 + (index+1)*RATE*4]
+        channels = tuple(zip(*struct.iter_unpack("<hh", block)))
+        if any(min(c) == -32768 or max(c) == 32767 for c in channels):
+            flags.add("rail_sample")
+        ratios = []
+        weak = off_tone = 0
+        basis = _basis(hz)
+        for start in range(WINDOW, RATE - WINDOW, WINDOW):
+            intended = channels[side][start:start+WINDOW]
+            opposite = channels[1-side][start:start+WINDOW]
+            energy = sum(x*x for x in intended)
+            other = sum(x*x for x in opposite)
+            if energy < WINDOW * 100**2:
+                weak += 1
+                flags.add("weak_or_absent")
+                continue
+            if _tone_energy(intended, basis) < 0.8 * energy:
+                flags.add("off_tone")
+                off_tone += 1
+                continue
+            if other:
+                ratios.append(10 * math.log10(energy / other))
+                if energy < 100 * other:
+                    flags.add("leakage")
+        rows.append({"side": "LR"[side], "hz": hz, "weak_windows": weak,
+                     "off_tone_windows": off_tone, "valid_windows": 8 - weak - off_tone,
+                     "finite_windows": len(ratios),
+                     "worst_db": round(min(ratios), 3) if ratios else None})
+    return {"physical_acceptance": "HOLD", "slots": rows, "flags": sorted(flags)}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("operation", choices=("generate", "measure"))
+    args = parser.parse_args()
+    if args.operation == "generate":
+        if sys.stdout.isatty():
+            parser.error("redirect binary output to a new local WAV file")
+        sys.stdout.buffer.write(stimulus())
+        return 0
+    try:
+        report = measure(sys.stdin.buffer)
+    except (OSError, ValueError):
+        print("Invalid probe input; expected canonical WAV", file=sys.stderr)
+        return 2
+    print(json.dumps(report, indent=2))
+    return 1 if report["flags"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

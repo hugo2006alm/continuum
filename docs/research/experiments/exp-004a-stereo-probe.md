@@ -1,0 +1,28 @@
+# EXP-004A - Offline stereo calibration for #34
+
+This is a new, independently authored synthetic fixture for [#34](https://github.com/hugo2006alm/continuum/issues/34). It does not reproduce the original [32-second trial](exp-004-stereo-duplex-2026-12-02.md). It targets the specific ambiguity between a quiet playback channel and a downmix while a microphone is active.
+
+## Reproduce without devices
+
+Use Python 3.11+ with only the standard library. Run from the repository root in a POSIX shell; the first command uses a binary pipe, not Windows PowerShell text redirection. No playback, capture, device discovery, network, or audio files are needed.
+
+~~~sh
+python3 docs/research/experiments/tools/stereo_probe.py generate | python3 docs/research/experiments/tools/stereo_probe.py measure
+python3 -m unittest discover -s docs/research/experiments/tools -p test_stereo_probe.py
+~~~
+
+The generator emits one canonical 768,044-byte stereo WAV: PCM16 little endian at 48 kHz, peak 4096 counts, 10 ms linear ramps. One-second slots are L440, R880, L880, R440 (Hz), with digital silence on the opposite channel. The analyzer accepts exactly this header and duration with arbitrary test samples; no metadata chunks, compressed formats, paths or private recordings. It reads at most one byte past the expected length and emits only aggregate measurements. Do not pipe binary WAV bytes to speakers or a terminal.
+
+## Reading the result
+
+- A direct digital loop has four slots of eight valid windows each, zero finite ratios (digital silence opposite), no flags and physical acceptance HOLD. Exit 0 means no flags, 1 means a flagged observation, and 2 means invalid input. No result accepts hardware.
+- Measurements assume externally aligned stereo channels, not a single microphone or the default Windows endpoint. Only the central 800 ms in each slot is scored, in eight non-overlapping 100 ms windows. No automatic alignment or gain normalization. A full-scale sample on either rail anywhere is flagged separately.
+- Intended-channel RMS below 100 PCM counts (about -50 dBFS) is weak or absent. Otherwise sine/cosine projection at the expected frequency must account for at least 80% of that channel's energy. These are exploratory checks for a usable tone, not hearing thresholds. Weak and off-tone windows are counted but excluded from separation.
+- For each remaining window measure 10 log10(intended energy / opposite energy), using broadband sums of squares, not the height of a spectral peak. Flag any ratio below the [proposed 20 dB research target](../phase-1a/audio.md) before rounding. Report the worst finite ratio per slot. Null means no finite ratio: consult valid and finite window counts to distinguish silence on both channels from a silent opposite channel. This is neither a lower bound for real hardware nor a calibrated noise-floor measurement.
+- Synthetic mono gives 0 dB. A channel exchange lacks the intended tone. Injecting opposite-channel amplitude at one fifth or one twentieth gives approximately 14 dB (flag) or 26 dB (no leakage flag). A missing scored window remains visible even when the other seven are clean.
+
+## Boundaries
+
+Before any separately authorized physical test, establish input/output identity, independent channel calibration, a common time reference and verified overlap with the actual capture stream. Use test audio only. Do not upload audio. Device-specific latency, gaps shorter than a window, channel phase, gain, microphone bandwidth, codec, LE Audio support, actual routing and matched macOS comparison remain unverified. No Bluetooth changes, acceptance of #34/#35, ADR or release is implied.
+
+Provenance: independently authored equations, synthetic fixtures and implementation with material Codex assistance. No copied source, third-party recording or additional dependency.
