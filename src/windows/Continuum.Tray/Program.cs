@@ -21,12 +21,12 @@ internal sealed class TrayContext : ApplicationContext
 
     internal TrayContext()
     {
-        menu = new TrayMenu(CoreAudioOutput.ReadDefaultName, OpenSoundSettings, ExitThread,
+        menu = new TrayMenu(CoreAudioEndpoint.ReadDefaultName, OpenSoundSettings, ExitThread,
             message => MessageBox.Show(message, "Continuum", MessageBoxButtons.OK, MessageBoxIcon.Warning));
         icon = new NotifyIcon
         {
             Icon = SystemIcons.Information,
-            Text = "Continuum - Windows default audio outputs",
+            Text = "Continuum - Windows default audio inputs and outputs",
             ContextMenuStrip = menu,
             Visible = true
         };

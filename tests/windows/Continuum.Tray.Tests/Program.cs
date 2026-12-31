@@ -17,10 +17,14 @@ internal static class Program
         int exits = 0;
         var errors = new List<string>();
         string? calls = "Calls & Chat";
-        using var menu = new TrayMenu(role => role switch
+        string? mediaInput = "Line in";
+        string? callInput = "Headset &Mic";
+        using var menu = new TrayMenu((flow, role) => (flow, role) switch
         {
-            OutputRole.Multimedia => endpoint,
-            OutputRole.Communications => calls,
+            (EndpointFlow.Render, EndpointRole.Multimedia) => endpoint,
+            (EndpointFlow.Render, EndpointRole.Communications) => calls,
+            (EndpointFlow.Capture, EndpointRole.Multimedia) => mediaInput,
+            (EndpointFlow.Capture, EndpointRole.Communications) => callInput,
             _ => throw new ArgumentOutOfRangeException(nameof(role))
         }, () => settingsClicks++, () => exits++, errors.Add);
         menu.RefreshStatus();
@@ -28,10 +32,25 @@ internal static class Program
         var communicationStatus = menu.Items["communications"]!;
         Equal("Calls && Chat", communicationStatus.Text, "Distinct communications default");
         Equal("Calls & Chat", communicationStatus.AccessibleName, "Literal communications label");
+        var mediaCapture = menu.Items["mediaInput"]!;
+        var callCapture = menu.Items["callInput"]!;
+        Equal("Line in", mediaCapture.Text, "Distinct multimedia input");
+        Equal("Headset &&Mic", callCapture.Text, "Escape communications input");
+        Equal("Headset &Mic", callCapture.AccessibleName, "Literal accessible input");
+        callInput = null;
+        menu.RefreshStatus();
+        Equal("Unknown / unavailable", callCapture.Text, "No stale or substituted communications input");
+        Equal("Unknown / unavailable", callCapture.AccessibleName, "No stale accessible input");
+        Equal("Line in", mediaCapture.Text, "Missing call input leaves multimedia input intact");
+        Equal("Calls && Chat", communicationStatus.Text, "Missing input leaves output intact");
+        mediaInput = " ";
+        callInput = "USB\u202eMic";
         calls = null;
         menu.RefreshStatus();
         Equal("Unknown / unavailable", communicationStatus.Text, "No stale communications default");
         Equal("Speakers (Test)", menu.Items["status"]!.Text, "No fallback between roles");
+        Equal("Unknown / unavailable", mediaCapture.Text, "Blank multimedia input");
+        Equal("USB Mic", callCapture.Text, "Input recovers independently of output");
         calls = endpoint;
         menu.RefreshStatus();
         Equal(menu.Items["status"]!.Text, communicationStatus.Text, "Equal names retained separately");
@@ -75,7 +94,7 @@ internal static class Program
         Equal(0, errors.Count, "Successful settings action");
         ((ToolStripMenuItem)menu.Items["exit"]!).PerformClick();
         Equal(1, exits, "Explicit exit action");
-        using var failingMenu = new TrayMenu(_ => null,
+        using var failingMenu = new TrayMenu((_, _) => null,
             () => throw new System.ComponentModel.Win32Exception("test-only private details"),
             () => { }, errors.Add);
         ((ToolStripMenuItem)failingMenu.Items["soundSettings"]!).PerformClick();
@@ -84,15 +103,18 @@ internal static class Program
 
         if (args is ["--synthetic-only"])
         {
-            Console.WriteLine("PASS: synthetic output roles, label safety, accessibility and menu actions");
+            Console.WriteLine("PASS: synthetic input and output roles, label safety, accessibility and menu actions");
             return 0;
         }
 
         // The real adapter is read-only. Report only known/unknown; do not log the device name.
-        using var nativeMenu = new TrayMenu(CoreAudioOutput.ReadDefaultName, () => { }, () => { }, _ => { });
+        using var nativeMenu = new TrayMenu(CoreAudioEndpoint.ReadDefaultName, () => { }, () => { }, _ => { });
         nativeMenu.RefreshStatus();
         if (string.IsNullOrWhiteSpace(nativeMenu.Items["communications"]!.Text))
             throw new InvalidOperationException("FAIL: empty communications status");
+        foreach (var key in new[] { "mediaInput", "callInput" })
+            if (string.IsNullOrWhiteSpace(nativeMenu.Items[key]!.Text))
+                throw new InvalidOperationException("FAIL: empty input status");
         string? nativeStatus = nativeMenu.Items["status"]!.Text;
         if (string.IsNullOrWhiteSpace(nativeStatus)) throw new InvalidOperationException("FAIL: empty native status");
         Console.WriteLine(nativeStatus == "Unknown / unavailable" ? "Native default: unknown" : "Native default: known");
