@@ -103,6 +103,37 @@ class LifecycleStartupTests(unittest.TestCase):
                     record["series"]["open_wake"]["attempts"][0]["phone_restored_ms"] = None
                 self.assertFalse(startup.reduce(record)["physical_review_candidate"])
 
+    def test_nonqualifying_reasons_distinguish_unknown_from_negative(self):
+        record = complete_ledger("physical")
+        rows = record["series"]["open_wake"]["attempts"]
+        rows[0].update(phone_continuous_before_request=None,
+                       windows_audio_absent_before_request=False,
+                       phone_pause_before_request=True)
+        rows[1].update(status="interrupted", ready_ms=None,
+                       explicit_request_ms=None, windows_audible_ms=None,
+                       native_return_request_ms=None, phone_restored_ms=None,
+                       explicit_windows_user_request_verified=None,
+                       windows_manual_audible=None, native_return_request_verified=None,
+                       native_return_audible=None)
+        rows[2]["explicit_request_ms"] = 39999
+        item = startup.reduce(record)["series"]["open_wake"]
+        reasons = item["nonqualifying_reasons"]
+        self.assertEqual([x["index"] for x in reasons], [1, 2, 3])
+        self.assertEqual(reasons[0]["unknown_flags"], ["phone_continuous_before_request"])
+        self.assertEqual(reasons[0]["negative_flags"], [
+            "windows_audio_absent_before_request", "phone_pause_before_request"])
+        self.assertEqual(reasons[0]["idle_window"], "sufficient")
+        self.assertEqual(reasons[1]["status"], "interrupted")
+        self.assertEqual(reasons[1]["missing_times"], list(startup.TIME_FIELDS))
+        self.assertEqual(reasons[1]["idle_window"], "unknown")
+        self.assertEqual(reasons[2]["idle_window"], "insufficient")
+        self.assertEqual(item["observed_pre_intent_violation_indices"], [1])
+
+    def test_no_reasons_for_qualifying_or_unrun_rows(self):
+        for record in (startup.template(), complete_ledger()):
+            for item in startup.reduce(record)["series"].values():
+                self.assertEqual(item["nonqualifying_reasons"], [])
+
     def test_unreviewed_or_unmatched_controls_block(self):
         for change in ("scope", "matched"):
             record = complete_ledger("physical")

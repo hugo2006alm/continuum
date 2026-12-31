@@ -117,16 +117,40 @@ def observed_violation(row):
                  or row["phone_pause_before_request"] is True))
 
 
-def qualifies(row):
-    return (row["status"] == "complete"
-            and all(row[field] is not None for field in TIME_FIELDS)
-            and row["explicit_request_ms"] - row["ready_ms"] >= MIN_IDLE_MS
-            and all(row[field] is True for field in POSITIVE_FLAGS)
-            and row["phone_pause_before_request"] is False)
+def assessment(row):
+    """Explain a validated attempt without emitting raw observation times.
+
+    Keep unknown observations distinct from explicit negative evidence; use
+    the same assessment for qualification so diagnostics cannot drift.
+    """
+    expected = (*((flag, True) for flag in POSITIVE_FLAGS),
+                ("phone_pause_before_request", False))
+    missing_times = [field for field in TIME_FIELDS if row[field] is None]
+    unknown_flags = [flag for flag, _ in expected if row[flag] is None]
+    negative_flags = [flag for flag, value in expected if row[flag] is not None
+                      and row[flag] is not value]
+    if row["ready_ms"] is None or row["explicit_request_ms"] is None:
+        idle_window = "unknown"
+    elif row["explicit_request_ms"] - row["ready_ms"] < MIN_IDLE_MS:
+        idle_window = "insufficient"
+    else:
+        idle_window = "sufficient"
+    qualified = (row["status"] == "complete" and not missing_times
+                 and not unknown_flags and not negative_flags
+                 and idle_window == "sufficient")
+    return qualified, {
+        "index": row["index"],
+        "status": row["status"],
+        "missing_times": missing_times,
+        "unknown_flags": unknown_flags,
+        "negative_flags": negative_flags,
+        "idle_window": idle_window,
+    }
 
 
 def summarize(series):
     rows = series["attempts"]
+    reasons = [reason for qualified, reason in map(assessment, rows) if not qualified]
     return {
         "origin": series["origin"],
         "scope_reviewed": series["scope_reviewed"] is True,
@@ -134,8 +158,9 @@ def summarize(series):
         "unrun": ATTEMPTS - len(rows),
         "status_counts": {status: sum(row["status"] == status for row in rows)
                           for status in STATUSES},
-        "qualified": sum(qualifies(row) for row in rows),
-        "nonqualifying_indices": [row["index"] for row in rows if not qualifies(row)],
+        "qualified": len(rows) - len(reasons),
+        "nonqualifying_indices": [reason["index"] for reason in reasons],
+        "nonqualifying_reasons": reasons,
         "observed_pre_intent_violation_indices": [
             row["index"] for row in rows if observed_violation(row)],
     }
