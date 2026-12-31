@@ -48,6 +48,22 @@ def _tone_energy(samples, basis):
                    for axis in basis) / WINDOW
 
 
+def _has_weak_interval(samples):
+    # Scan every start in the scored region, including across tone-window
+    # boundaries. Rolling integer energy avoids rounding and repeated sums.
+    width = CONTINUITY_WINDOW
+    threshold = width * MIN_RMS**2
+    energy = sum(x*x for x in samples[:width])
+    if energy < threshold:
+        return True
+    for end in range(width, len(samples)):
+        incoming, outgoing = samples[end], samples[end-width]
+        energy += incoming*incoming - outgoing*outgoing
+        if energy < threshold:
+            return True
+    return False
+
+
 def measure(stream):
     data = stream.read(NBYTES + 45)
     if len(data) != NBYTES + 44 or data[:44] != _header():
@@ -61,6 +77,9 @@ def measure(stream):
             flags.add("rail_sample")
         ratios = []
         weak = off_tone = weak_subwindows = 0
+        sliding_weak = _has_weak_interval(channels[side][WINDOW:RATE-WINDOW])
+        if sliding_weak:
+            flags.add("weak_or_absent")
         basis = _basis(hz)
         for start in range(WINDOW, RATE - WINDOW, WINDOW):
             intended = channels[side][start:start+WINDOW]
@@ -88,6 +107,7 @@ def measure(stream):
                 if energy < 100 * other:
                     flags.add("leakage")
         rows.append({"side": "LR"[side], "hz": hz, "weak_windows": weak,
+                     "weak_10ms_sliding": sliding_weak,
                      "weak_10ms_subwindows": weak_subwindows,
                      "off_tone_windows": off_tone, "valid_windows": 8 - weak - off_tone,
                      "finite_windows": len(ratios),
