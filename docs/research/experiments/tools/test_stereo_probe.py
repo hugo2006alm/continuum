@@ -78,6 +78,24 @@ class StereoTests(unittest.TestCase):
                                  [int(i == slot_index) for i in range(4)])
                 self.assertIn("weak_or_absent", report["flags"])
 
+    def test_unaligned_quiet_intervals(self):
+        # Split across 10 ms chunks, then across two 100 ms tone windows.
+        for start in (5040, 9360, 9601):
+            with self.subTest(start=start):
+                report = self.alter(
+                    lambda i, l, r: (0, 0) if start <= i < start + 480 else (l, r))
+                slot = report["slots"][0]
+                self.assertIn("weak_or_absent", report["flags"])
+                self.assertTrue(slot["weak_10ms_sliding"])
+                self.assertEqual(slot["valid_windows"], 8)
+                if start != 9601:
+                    self.assertEqual(slot["weak_10ms_subwindows"], 0)
+                self.assertFalse(any(s["weak_10ms_sliding"] for s in report["slots"][1:]))
+
+    def test_sliding_threshold_and_last_position(self):
+        self.assertFalse(probe._has_weak_interval([100] * 481))
+        self.assertTrue(probe._has_weak_interval([4096] + [99] * 480))
+
     def test_leakage(self):
         for divisor in (5, 20):
             report = self.alter(lambda i, l, r: (l+r//divisor,r+l//divisor))
@@ -105,7 +123,9 @@ class StereoTests(unittest.TestCase):
         self.assertEqual(wav, self.wav)
         dropout = bytearray(wav)
         dropout[44 + 9600*4:44 + 10080*4] = bytes(480*4)
-        for data, status in ((wav, 0), (dropout, 1),
+        split = bytearray(wav)
+        split[44 + 9360*4:44 + 9840*4] = bytes(480*4)
+        for data, status in ((wav, 0), (dropout, 1), (split, 1),
                              (wav[:44] + bytes(768000), 1), (b"PRIVATE_SENTINEL", 2)):
             result = subprocess.run(command + ["measure"], input=data, capture_output=True)
             self.assertEqual(result.returncode, status)
