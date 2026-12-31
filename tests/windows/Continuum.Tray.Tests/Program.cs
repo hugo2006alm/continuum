@@ -4,19 +4,41 @@ using Continuum.Tray;
 internal static class Program
 {
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (args.Length != 0 && args is not ["--synthetic-only"])
+        {
+            Console.Error.WriteLine("Usage: Continuum.Tray.Tests [--synthetic-only]");
+            return 2;
+        }
         Application.EnableVisualStyles();
         string? endpoint = "Speakers (Test)";
         int settingsClicks = 0;
         int exits = 0;
         var errors = new List<string>();
-        using var menu = new TrayMenu(() => endpoint, () => settingsClicks++, () => exits++, errors.Add);
+        string? calls = "Calls & Chat";
+        using var menu = new TrayMenu(role => role switch
+        {
+            OutputRole.Multimedia => endpoint,
+            OutputRole.Communications => calls,
+            _ => throw new ArgumentOutOfRangeException(nameof(role))
+        }, () => settingsClicks++, () => exits++, errors.Add);
         menu.RefreshStatus();
         Equal("Speakers (Test)", menu.Items["status"]!.Text, "Known endpoint");
+        var communicationStatus = menu.Items["communications"]!;
+        Equal("Calls && Chat", communicationStatus.Text, "Distinct communications default");
+        Equal("Calls & Chat", communicationStatus.AccessibleName, "Literal communications label");
+        calls = null;
+        menu.RefreshStatus();
+        Equal("Unknown / unavailable", communicationStatus.Text, "No stale communications default");
+        Equal("Speakers (Test)", menu.Items["status"]!.Text, "No fallback between roles");
+        calls = endpoint;
+        menu.RefreshStatus();
+        Equal(menu.Items["status"]!.Text, communicationStatus.Text, "Equal names retained separately");
         endpoint = null;
         menu.RefreshStatus();
         Equal("Unknown / unavailable", menu.Items["status"]!.Text, "No stale endpoint");
+        Equal("Speakers (Test)", communicationStatus.Text, "Communications survives missing multimedia");
         endpoint = "\r\n\t";
         menu.RefreshStatus();
         Equal("Unknown / unavailable", menu.Items["status"]!.Text, "Blank endpoint");
@@ -53,16 +75,24 @@ internal static class Program
         Equal(0, errors.Count, "Successful settings action");
         ((ToolStripMenuItem)menu.Items["exit"]!).PerformClick();
         Equal(1, exits, "Explicit exit action");
-        using var failingMenu = new TrayMenu(() => null,
+        using var failingMenu = new TrayMenu(_ => null,
             () => throw new System.ComponentModel.Win32Exception("test-only private details"),
             () => { }, errors.Add);
         ((ToolStripMenuItem)failingMenu.Items["soundSettings"]!).PerformClick();
         Equal(1, errors.Count, "Settings failure uses safe error UI");
         Equal("Could not open Windows Sound settings. Open Settings > System > Sound manually.", errors[0], "No private exception text");
 
+        if (args is ["--synthetic-only"])
+        {
+            Console.WriteLine("PASS: synthetic output roles, label safety, accessibility and menu actions");
+            return 0;
+        }
+
         // The real adapter is read-only. Report only known/unknown; do not log the device name.
         using var nativeMenu = new TrayMenu(CoreAudioOutput.ReadDefaultName, () => { }, () => { }, _ => { });
         nativeMenu.RefreshStatus();
+        if (string.IsNullOrWhiteSpace(nativeMenu.Items["communications"]!.Text))
+            throw new InvalidOperationException("FAIL: empty communications status");
         string? nativeStatus = nativeMenu.Items["status"]!.Text;
         if (string.IsNullOrWhiteSpace(nativeStatus)) throw new InvalidOperationException("FAIL: empty native status");
         Console.WriteLine(nativeStatus == "Unknown / unavailable" ? "Native default: unknown" : "Native default: known");

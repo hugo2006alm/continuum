@@ -26,7 +26,7 @@ internal sealed class TrayContext : ApplicationContext
         icon = new NotifyIcon
         {
             Icon = SystemIcons.Information,
-            Text = "Continuum - Windows default audio output",
+            Text = "Continuum - Windows default audio outputs",
             ContextMenuStrip = menu,
             Visible = true
         };

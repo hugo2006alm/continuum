@@ -6,14 +6,18 @@ namespace Continuum.Tray;
 
 internal sealed class TrayMenu : ContextMenuStrip
 {
-    private readonly Func<string?> readDefaultName;
+    private readonly Func<OutputRole, string?> readDefaultName;
     private readonly ToolStripLabel status = new() { Name = "status", Text = "Unknown / unavailable" };
 
-    internal TrayMenu(Func<string?> readDefaultName, Action openSoundSettings, Action exit, Action<string> showError)
+    private readonly ToolStripLabel communications = new() { Name = "communications", Text = "Unknown / unavailable" };
+
+    internal TrayMenu(Func<OutputRole, string?> readDefaultName, Action openSoundSettings, Action exit, Action<string> showError)
     {
         this.readDefaultName = readDefaultName;
         Items.Add(new ToolStripLabel("Windows default multimedia output"));
         Items.Add(status);
+        Items.Add(new ToolStripLabel("Windows default communications output"));
+        Items.Add(communications);
         Items.Add(new ToolStripSeparator());
         var settings = new ToolStripMenuItem("Open Windows &Sound settings") { Name = "soundSettings" };
         settings.Click += (_, _) =>
@@ -37,7 +41,12 @@ internal sealed class TrayMenu : ContextMenuStrip
     // Query only when the user opens the menu. Never keep a stale default after failure.
     internal void RefreshStatus()
     {
-        var value = readDefaultName();
+        SetStatus(status, readDefaultName(OutputRole.Multimedia));
+        SetStatus(communications, readDefaultName(OutputRole.Communications));
+    }
+
+    private static void SetStatus(ToolStripLabel status, string? value)
+    {
         var name = value is null ? "" : string.Concat(value.Select(c => IsUnsafeLabelCharacter(c) ? ' ' : c)).Trim();
         var literal = "Unknown / unavailable";
         if (name.Length != 0)

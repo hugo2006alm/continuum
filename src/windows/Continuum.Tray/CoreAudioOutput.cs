@@ -3,15 +3,17 @@ using System.Runtime.InteropServices;
 
 namespace Continuum.Tray;
 
-/// <summary>Reads the current Windows multimedia render default, not actual playback or AirPods ownership.</summary>
+// Core Audio ERole values; only render defaults are queried.
+internal enum OutputRole { Multimedia = 1, Communications = 2 }
+
+/// <summary>Reads the requested Windows render default, not actual playback or AirPods ownership.</summary>
 internal static class CoreAudioOutput
 {
-    private const int MultimediaRole = 1;
     private const int RenderFlow = 0;
     private const uint ReadOnlyStore = 0;
     private const ushort WideStringVariant = 31;
 
-    internal static string? ReadDefaultName()
+    internal static string? ReadDefaultName(OutputRole role)
     {
         object? enumeratorObject = null;
         IMMDevice? device = null;
@@ -21,7 +23,7 @@ internal static class CoreAudioOutput
         {
             enumeratorObject = new MMDeviceEnumerator();
             var enumerator = (IMMDeviceEnumerator)enumeratorObject;
-            if (enumerator.GetDefaultAudioEndpoint(RenderFlow, MultimediaRole, out device) < 0 || device is null)
+            if (enumerator.GetDefaultAudioEndpoint(RenderFlow, (int)role, out device) < 0 || device is null)
                 return null;
             if (device.OpenPropertyStore(ReadOnlyStore, out store) < 0 || store is null)
                 return null;
