@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System.ComponentModel;
 using System.Globalization;
+using System.Runtime.InteropServices;
 
 namespace Continuum.Tray;
 
@@ -49,10 +50,26 @@ internal sealed class TrayMenu : ContextMenuStrip
     // Query only when the user opens the menu. Never keep a stale default after failure.
     internal void RefreshStatus()
     {
-        SetStatus(status, readDefaultName(EndpointFlow.Render, EndpointRole.Multimedia));
-        SetStatus(communications, readDefaultName(EndpointFlow.Render, EndpointRole.Communications));
-        SetStatus(mediaInput, readDefaultName(EndpointFlow.Capture, EndpointRole.Multimedia));
-        SetStatus(callInput, readDefaultName(EndpointFlow.Capture, EndpointRole.Communications));
+        RefreshRole(status, EndpointFlow.Render, EndpointRole.Multimedia);
+        RefreshRole(communications, EndpointFlow.Render, EndpointRole.Communications);
+        RefreshRole(mediaInput, EndpointFlow.Capture, EndpointRole.Multimedia);
+        RefreshRole(callInput, EndpointFlow.Capture, EndpointRole.Communications);
+    }
+
+    private void RefreshRole(ToolStripLabel status, EndpointFlow flow, EndpointRole role)
+    {
+        string? value;
+        try
+        {
+            value = readDefaultName(flow, role);
+        }
+        catch (Exception exception) when (exception is COMException or InvalidComObjectException or InvalidCastException)
+        {
+            // An interop failure (including COM cleanup after a native read) must
+            // not retain a previous name, expose exception details or skip other roles.
+            value = null;
+        }
+        SetStatus(status, value);
     }
 
     private static void SetStatus(ToolStripLabel status, string? value)
