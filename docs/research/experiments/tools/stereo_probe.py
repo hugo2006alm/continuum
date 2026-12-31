@@ -11,6 +11,8 @@ import wave
 
 RATE = 48000
 WINDOW = RATE // 10
+CONTINUITY_WINDOW = RATE // 100
+MIN_RMS = 100
 # Each side receives both tones; the second pair reverses the coding.
 SLOTS = ((0, 440), (1, 880), (0, 880), (1, 440))
 NBYTES = RATE * 4 * len(SLOTS)
@@ -58,14 +60,22 @@ def measure(stream):
         if any(min(c) == -32768 or max(c) == 32767 for c in channels):
             flags.add("rail_sample")
         ratios = []
-        weak = off_tone = 0
+        weak = off_tone = weak_subwindows = 0
         basis = _basis(hz)
         for start in range(WINDOW, RATE - WINDOW, WINDOW):
             intended = channels[side][start:start+WINDOW]
             opposite = channels[1-side][start:start+WINDOW]
+            # A brief quiet gap can be hidden by good aggregate 100 ms
+            # energy and tone-purity scores. Count independent 10 ms chunks
+            # before excluding weak or off-tone windows from separation.
+            for offset in range(0, WINDOW, CONTINUITY_WINDOW):
+                short = intended[offset:offset+CONTINUITY_WINDOW]
+                if sum(x*x for x in short) < CONTINUITY_WINDOW * MIN_RMS**2:
+                    weak_subwindows += 1
+                    flags.add("weak_or_absent")
             energy = sum(x*x for x in intended)
             other = sum(x*x for x in opposite)
-            if energy < WINDOW * 100**2:
+            if energy < WINDOW * MIN_RMS**2:
                 weak += 1
                 flags.add("weak_or_absent")
                 continue
@@ -78,6 +88,7 @@ def measure(stream):
                 if energy < 100 * other:
                     flags.add("leakage")
         rows.append({"side": "LR"[side], "hz": hz, "weak_windows": weak,
+                     "weak_10ms_subwindows": weak_subwindows,
                      "off_tone_windows": off_tone, "valid_windows": 8 - weak - off_tone,
                      "finite_windows": len(ratios),
                      "worst_db": round(min(ratios), 3) if ratios else None})

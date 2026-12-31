@@ -48,6 +48,36 @@ class StereoTests(unittest.TestCase):
         self.assertEqual(report["slots"][0]["weak_windows"], 1)
         self.assertIn("weak_or_absent", report["flags"])
 
+    def test_short_dropout_hidden_by_full_window_energy(self):
+        # A single 10 ms gap retains roughly 90% of the scored tone energy
+        # and used to pass the 100 ms aggregate-only check.
+        report = self.alter(lambda i, l, r: (0, 0) if 9600 <= i < 10080 else (l, r))
+        slot = report["slots"][0]
+        self.assertEqual(slot["weak_windows"], 0)
+        self.assertEqual(slot["off_tone_windows"], 0)
+        self.assertIn("weak_or_absent", report["flags"])
+        self.assertEqual(slot["weak_10ms_subwindows"], 1)
+        self.assertTrue(all(s["weak_10ms_subwindows"] == 0 for s in report["slots"][1:]))
+
+    def test_reference_subwindows_and_scoring_boundaries(self):
+        self.assertTrue(all(s["weak_10ms_subwindows"] == 0
+                            for s in probe.measure(io.BytesIO(self.wav))["slots"]))
+        # Initial/final ramps are deliberately outside the measured region.
+        report = self.alter(lambda i, l, r: (0, 0) if i < 4800 else (l, r))
+        self.assertEqual(report["flags"], [])
+        self.assertEqual(report["slots"][0]["weak_10ms_subwindows"], 0)
+        silence = self.alter(lambda i, l, r: (0, 0))
+        self.assertTrue(all(s["weak_10ms_subwindows"] == 80 for s in silence["slots"]))
+
+    def test_dropout_subwindows_on_every_role_and_frequency(self):
+        for slot_index in range(4):
+            with self.subTest(slot=slot_index):
+                start = slot_index * probe.RATE + 9600
+                report = self.alter(lambda i, l, r: (0, 0) if start <= i < start + 480 else (l, r))
+                self.assertEqual([s["weak_10ms_subwindows"] for s in report["slots"]],
+                                 [int(i == slot_index) for i in range(4)])
+                self.assertIn("weak_or_absent", report["flags"])
+
     def test_leakage(self):
         for divisor in (5, 20):
             report = self.alter(lambda i, l, r: (l+r//divisor,r+l//divisor))
@@ -73,7 +103,10 @@ class StereoTests(unittest.TestCase):
         command = [sys.executable, probe.__file__]
         wav = subprocess.run(command + ["generate"], capture_output=True, check=True).stdout
         self.assertEqual(wav, self.wav)
-        for data, status in ((wav, 0), (wav[:44] + bytes(768000), 1), (b"PRIVATE_SENTINEL", 2)):
+        dropout = bytearray(wav)
+        dropout[44 + 9600*4:44 + 10080*4] = bytes(480*4)
+        for data, status in ((wav, 0), (dropout, 1),
+                             (wav[:44] + bytes(768000), 1), (b"PRIVATE_SENTINEL", 2)):
             result = subprocess.run(command + ["measure"], input=data, capture_output=True)
             self.assertEqual(result.returncode, status)
             self.assertNotIn(b"PRIVATE_SENTINEL", result.stdout + result.stderr)
