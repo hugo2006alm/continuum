@@ -48,20 +48,29 @@ def _tone_energy(samples, basis):
                    for axis in basis) / WINDOW
 
 
-def _has_weak_interval(samples):
-    # Scan every start in the scored region, including across tone-window
-    # boundaries. Rolling integer energy avoids rounding and repeated sums.
+def _interval_energies(samples):
+    # Every full 10 ms interval, using exact rolling integer sums.
     width = CONTINUITY_WINDOW
-    threshold = width * MIN_RMS**2
+    if len(samples) < width:
+        return
     energy = sum(x*x for x in samples[:width])
-    if energy < threshold:
-        return True
+    yield energy
     for end in range(width, len(samples)):
         incoming, outgoing = samples[end], samples[end-width]
         energy += incoming*incoming - outgoing*outgoing
-        if energy < threshold:
-            return True
-    return False
+        yield energy
+
+
+def _has_weak_interval(samples):
+    threshold = CONTINUITY_WINDOW * MIN_RMS**2
+    return any(energy < threshold for energy in _interval_energies(samples))
+
+
+def _has_short_leakage(intended, opposite):
+    threshold = CONTINUITY_WINDOW * MIN_RMS**2
+    return any(threshold <= energy < 100 * other
+               for energy, other in zip(_interval_energies(intended),
+                                        _interval_energies(opposite)))
 
 
 def measure(stream):
@@ -80,6 +89,8 @@ def measure(stream):
         sliding_weak = _has_weak_interval(channels[side][WINDOW:RATE-WINDOW])
         if sliding_weak:
             flags.add("weak_or_absent")
+        sliding_leakage = False
+        last_valid_end = None
         basis = _basis(hz)
         for start in range(WINDOW, RATE - WINDOW, WINDOW):
             intended = channels[side][start:start+WINDOW]
@@ -102,11 +113,21 @@ def measure(stream):
                 flags.add("off_tone")
                 off_tone += 1
                 continue
+            # Include intervals crossing into this window only when the
+            # preceding 100 ms window also passed strength and tone checks.
+            if not sliding_leakage:
+                first = start - (CONTINUITY_WINDOW - 1) if last_valid_end == start else start
+                sliding_leakage = _has_short_leakage(
+                    channels[side][first:start+WINDOW], channels[1-side][first:start+WINDOW])
+                if sliding_leakage:
+                    flags.add("leakage")
+            last_valid_end = start + WINDOW
             if other:
                 ratios.append(10 * math.log10(energy / other))
                 if energy < 100 * other:
                     flags.add("leakage")
         rows.append({"side": "LR"[side], "hz": hz, "weak_windows": weak,
+                     "leakage_10ms_sliding": sliding_leakage,
                      "weak_10ms_sliding": sliding_weak,
                      "weak_10ms_subwindows": weak_subwindows,
                      "off_tone_windows": off_tone, "valid_windows": 8 - weak - off_tone,
