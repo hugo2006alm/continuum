@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using Continuum.Tray;
+using System.Runtime.InteropServices;
 
 internal static class Program
 {
@@ -88,6 +89,55 @@ internal static class Program
         menu.RefreshStatus();
         Equal(string.Concat(Enumerable.Repeat("🎧", 72)) + "…", menu.Items["status"]!.Text, "Grapheme-safe bound");
         Equal(menu.Items["status"]!.Text, menu.Items["status"]!.AccessibleName, "Accessible status");
+        // A disconnected COM object or failed role read must not leave the previous
+        // device name on screen or prevent the remaining roles from refreshing.
+        var roles = new[] {
+            (EndpointFlow.Render, EndpointRole.Multimedia, "status"),
+            (EndpointFlow.Render, EndpointRole.Communications, "communications"),
+            (EndpointFlow.Capture, EndpointRole.Multimedia, "mediaInput"),
+            (EndpointFlow.Capture, EndpointRole.Communications, "callInput")
+        };
+        foreach (var fault in new Exception[] {
+            new COMException("private synthetic detail"),
+            new InvalidComObjectException("private synthetic detail"),
+            new InvalidCastException("private synthetic detail")
+        })
+        {
+            foreach (var failingRole in roles)
+            {
+                bool fail = false;
+                string prefix = "Previous";
+                var reads = new List<(EndpointFlow, EndpointRole)>();
+                using var faultMenu = new TrayMenu((flow, role) =>
+                {
+                    reads.Add((flow, role));
+                    if (fail && (flow, role) == (failingRole.Item1, failingRole.Item2))
+                        throw fault;
+                    return prefix + " " + flow + " " + role;
+                }, () => settingsClicks++, () => exits++, errors.Add);
+                faultMenu.RefreshStatus();
+                foreach (var (flow, role, key) in roles)
+                    Equal("Previous " + flow + " " + role, faultMenu.Items[key]!.AccessibleName, "Initial status");
+                fail = true;
+                prefix = "Current";
+                reads.Clear();
+                faultMenu.RefreshStatus();
+                Equal(4, reads.Count, "All roles attempted despite read failure");
+                Equal(4, reads.Distinct().Count(), "Each role attempted exactly once");
+                foreach (var (flow, role, key) in roles)
+                {
+                    string expected = key == failingRole.Item3 ? "Unknown / unavailable" : "Current " + flow + " " + role;
+                    Equal(expected, faultMenu.Items[key]!.Text, "Failed refresh must not retain stale text");
+                    Equal(expected, faultMenu.Items[key]!.AccessibleName, "Failed refresh must not retain stale accessibility");
+                }
+                fail = false;
+                prefix = "Recovered";
+                faultMenu.RefreshStatus();
+                foreach (var (flow, role, key) in roles)
+                    Equal("Recovered " + flow + " " + role, faultMenu.Items[key]!.AccessibleName, "Recovery after previous fault");
+            }
+        }
+        Equal(0, errors.Count, "Endpoint read failures do not show private error details");
         Equal(0, settingsClicks, "Reading status never opens settings");
         ((ToolStripMenuItem)menu.Items["soundSettings"]!).PerformClick();
         Equal(1, settingsClicks, "Explicit settings action");
@@ -103,7 +153,7 @@ internal static class Program
 
         if (args is ["--synthetic-only"])
         {
-            Console.WriteLine("PASS: synthetic input and output roles, label safety, accessibility and menu actions");
+            Console.WriteLine("PASS: synthetic input and output roles, 12 independent interop failure and recovery cases, label safety, accessibility and menu actions");
             return 0;
         }
 
