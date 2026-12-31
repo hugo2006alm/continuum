@@ -103,6 +103,30 @@ class StereoTests(unittest.TestCase):
                                    13.98 if divisor == 5 else 26.02, delta=0.05)
             self.assertEqual("leakage" in report["flags"], divisor == 5)
 
+    def test_short_leakage_across_tone_windows(self):
+        for slot in range(4):
+            with self.subTest(slot=slot):
+                start = slot * probe.RATE + 9360
+                report = self.alter(
+                    lambda i, l, r: (l+r//5, r+l//5) if start <= i < start+480 else (l, r))
+                self.assertEqual(report["flags"], ["leakage"])
+                self.assertGreater(report["slots"][slot]["worst_db"], 20)
+                self.assertEqual([s["leakage_10ms_sliding"] for s in report["slots"]],
+                                 [i == slot for i in range(4)])
+
+    def test_short_leakage_threshold(self):
+        # Exactly 20 dB is allowed. Only the final sample crosses the limit.
+        self.assertFalse(probe._has_short_leakage([100]*480, [10]*480))
+        self.assertTrue(probe._has_short_leakage([100]*481, [10]*480 + [11]))
+        self.assertFalse(probe._has_short_leakage([99]*480, [99]*480))
+
+    def test_short_leakage_excludes_invalid_neighbors_and_slot_margins(self):
+        # Opposite noise on an off-tone window must not spill into its neighbors.
+        report = self.alter(lambda i, l, r: (1000*(-1)**i, 2000)
+                            if 9600 <= i < 14400 or i < 4800 else (l, r))
+        self.assertEqual(report["flags"], ["off_tone"])
+        self.assertFalse(report["slots"][0]["leakage_10ms_sliding"])
+
     def test_wrong_tone_same_side(self):
         report = self.alter(lambda i, l, r: (1000*(-1)**i,0) if i < 48000 else (l, r))
         self.assertIn("off_tone", report["flags"])
