@@ -6,18 +6,26 @@ namespace Continuum.Tray;
 
 internal sealed class TrayMenu : ContextMenuStrip
 {
-    private readonly Func<OutputRole, string?> readDefaultName;
+    private readonly Func<EndpointFlow, EndpointRole, string?> readDefaultName;
     private readonly ToolStripLabel status = new() { Name = "status", Text = "Unknown / unavailable" };
 
     private readonly ToolStripLabel communications = new() { Name = "communications", Text = "Unknown / unavailable" };
 
-    internal TrayMenu(Func<OutputRole, string?> readDefaultName, Action openSoundSettings, Action exit, Action<string> showError)
+    private readonly ToolStripLabel mediaInput = new() { Name = "mediaInput", Text = "Unknown / unavailable" };
+    private readonly ToolStripLabel callInput = new() { Name = "callInput", Text = "Unknown / unavailable" };
+
+    internal TrayMenu(Func<EndpointFlow, EndpointRole, string?> readDefaultName, Action openSoundSettings, Action exit, Action<string> showError)
     {
         this.readDefaultName = readDefaultName;
         Items.Add(new ToolStripLabel("Windows default multimedia output"));
         Items.Add(status);
         Items.Add(new ToolStripLabel("Windows default communications output"));
         Items.Add(communications);
+        Items.Add(new ToolStripSeparator());
+        Items.Add(new ToolStripLabel("Windows default multimedia input"));
+        Items.Add(mediaInput);
+        Items.Add(new ToolStripLabel("Windows default communications input"));
+        Items.Add(callInput);
         Items.Add(new ToolStripSeparator());
         var settings = new ToolStripMenuItem("Open Windows &Sound settings") { Name = "soundSettings" };
         settings.Click += (_, _) =>
@@ -41,8 +49,10 @@ internal sealed class TrayMenu : ContextMenuStrip
     // Query only when the user opens the menu. Never keep a stale default after failure.
     internal void RefreshStatus()
     {
-        SetStatus(status, readDefaultName(OutputRole.Multimedia));
-        SetStatus(communications, readDefaultName(OutputRole.Communications));
+        SetStatus(status, readDefaultName(EndpointFlow.Render, EndpointRole.Multimedia));
+        SetStatus(communications, readDefaultName(EndpointFlow.Render, EndpointRole.Communications));
+        SetStatus(mediaInput, readDefaultName(EndpointFlow.Capture, EndpointRole.Multimedia));
+        SetStatus(callInput, readDefaultName(EndpointFlow.Capture, EndpointRole.Communications));
     }
 
     private static void SetStatus(ToolStripLabel status, string? value)
