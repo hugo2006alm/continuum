@@ -73,6 +73,36 @@ def _has_short_leakage(intended, opposite):
                                         _interval_energies(opposite)))
 
 
+def _has_short_off_tone(samples, hz):
+    # A 10 ms interval need not span whole cycles (4.4 or 8.8 cycles here).
+    # Fit the expected sinusoid with both sine and cosine, solving their
+    # nonorthogonal two-column Gram matrix instead of assuming equal energies.
+    width = CONTINUITY_WINDOW
+    phase = [math.tau * hz * i / RATE for i in range(len(samples))]
+    sine, cosine = [math.sin(x) for x in phase], [math.cos(x) for x in phase]
+    products = (
+        [x*x for x in sine], [x*x for x in cosine],
+        [x*y for x, y in zip(sine, cosine)],
+        [x*y for x, y in zip(samples, sine)],
+        [x*y for x, y in zip(samples, cosine)],
+    )
+    sums = [math.fsum(values[:width]) for values in products]
+    threshold = width * MIN_RMS**2
+    for start, energy in enumerate(_interval_energies(samples)):
+        if start:
+            incoming, outgoing = start + width - 1, start - 1
+            for i, values in enumerate(products):
+                sums[i] += values[incoming] - values[outgoing]
+        if energy < threshold:
+            continue  # weak intervals use the independent continuity screen
+        ss, cc, sc, ys, yc = sums
+        determinant = ss*cc - sc*sc
+        projected = (cc*ys*ys - 2*sc*ys*yc + ss*yc*yc) / determinant
+        if projected < 0.8 * energy:
+            return True
+    return False
+
+
 def measure(stream):
     data = stream.read(NBYTES + 45)
     if len(data) != NBYTES + 44 or data[:44] != _header():
@@ -89,6 +119,9 @@ def measure(stream):
         sliding_weak = _has_weak_interval(channels[side][WINDOW:RATE-WINDOW])
         if sliding_weak:
             flags.add("weak_or_absent")
+        sliding_off_tone = _has_short_off_tone(channels[side][WINDOW:RATE-WINDOW], hz)
+        if sliding_off_tone:
+            flags.add("off_tone")
         sliding_leakage = False
         last_valid_end = None
         basis = _basis(hz)
@@ -129,6 +162,7 @@ def measure(stream):
         rows.append({"side": "LR"[side], "hz": hz, "weak_windows": weak,
                      "leakage_10ms_sliding": sliding_leakage,
                      "weak_10ms_sliding": sliding_weak,
+                     "off_tone_10ms_sliding": sliding_off_tone,
                      "weak_10ms_subwindows": weak_subwindows,
                      "off_tone_windows": off_tone, "valid_windows": 8 - weak - off_tone,
                      "finite_windows": len(ratios),

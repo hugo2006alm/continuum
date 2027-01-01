@@ -2,6 +2,7 @@
 """Controlled digital fixtures only; no device access."""
 
 import io
+import math
 import struct
 import subprocess
 import sys
@@ -127,6 +128,33 @@ class StereoTests(unittest.TestCase):
         self.assertEqual(report["flags"], ["off_tone"])
         self.assertFalse(report["slots"][0]["leakage_10ms_sliding"])
 
+    def test_short_tone_projection_is_phase_independent(self):
+        for hz in (440, 880):
+            for phase in (0, math.pi / 4, math.pi / 2, math.pi):
+                with self.subTest(hz=hz, phase=phase):
+                    samples = [round(4096 * math.sin(math.tau * hz * i / probe.RATE + phase))
+                               for i in range(3 * probe.CONTINUITY_WINDOW)]
+                    self.assertFalse(probe._has_short_off_tone(samples, hz))
+                    samples[-probe.CONTINUITY_WINDOW:] = [2048 * (-1)**i
+                                                         for i in range(probe.CONTINUITY_WINDOW)]
+                    self.assertTrue(probe._has_short_off_tone(samples, hz))
+        self.assertFalse(probe._has_short_off_tone([0] * probe.CONTINUITY_WINDOW, 440))
+
+    def test_short_off_tone_crossing_aggregate_boundary(self):
+        for slot, (side, _) in enumerate(probe.SLOTS):
+            with self.subTest(slot=slot):
+                start = slot * probe.RATE + 9360
+                def replace_tone(i, left, right):
+                    if start <= i < start + probe.CONTINUITY_WINDOW:
+                        noise = 2048 * (-1)**i
+                        return (noise, right) if side == 0 else (left, noise)
+                    return left, right
+                report = self.alter(replace_tone)
+                self.assertEqual(report["flags"], ["off_tone"])
+                self.assertEqual(report["slots"][slot]["valid_windows"], 8)
+                self.assertEqual([s["off_tone_10ms_sliding"] for s in report["slots"]],
+                                 [i == slot for i in range(4)])
+
     def test_wrong_tone_same_side(self):
         report = self.alter(lambda i, l, r: (1000*(-1)**i,0) if i < 48000 else (l, r))
         self.assertIn("off_tone", report["flags"])
@@ -149,7 +177,10 @@ class StereoTests(unittest.TestCase):
         dropout[44 + 9600*4:44 + 10080*4] = bytes(480*4)
         split = bytearray(wav)
         split[44 + 9360*4:44 + 9840*4] = bytes(480*4)
-        for data, status in ((wav, 0), (dropout, 1), (split, 1),
+        corrupted = bytearray(wav)
+        for i in range(9360, 9840):
+            struct.pack_into("<h", corrupted, 44 + i*4, 2048 * (-1)**i)
+        for data, status in ((wav, 0), (dropout, 1), (split, 1), (corrupted, 1),
                              (wav[:44] + bytes(768000), 1), (b"PRIVATE_SENTINEL", 2)):
             result = subprocess.run(command + ["measure"], input=data, capture_output=True)
             self.assertEqual(result.returncode, status)
