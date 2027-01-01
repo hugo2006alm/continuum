@@ -197,7 +197,7 @@ class Shadow:
             self._invalidate()
             return False
         self.clock = now
-        if self.flight is not None and now - self.flight.at > RESPONSE_TTL:
+        if self.flight is not None and now - self.flight_at > RESPONSE_TTL:
             self._invalidate()
         return True
 

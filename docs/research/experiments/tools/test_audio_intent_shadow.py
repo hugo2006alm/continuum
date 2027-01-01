@@ -317,6 +317,18 @@ class AudioPolicyTests(unittest.TestCase):
         for _ in range(10):
             self.assertIsNone(h.step())
 
+    def test_response_deadline_starts_at_admission_not_offer(self):
+        for delay in (1, ADMISSION_TTL):
+            for elapsed in (RESPONSE_TTL, RESPONSE_TTL + 1):
+                with self.subTest(delay=delay, elapsed=elapsed):
+                    h = Harness()
+                    offer = h.offer()
+                    admission = offer.at + delay
+                    self.assertTrue(h.model.admit_replay(offer, admission))
+                    self.assertEqual(elapsed == RESPONSE_TTL,
+                                     h.model.reply_replay(offer, True, admission + elapsed))
+                    self.assertEqual(elapsed > RESPONSE_TTL, h.model.hold)
+
     def test_unknown_response_timeout_discards_flight_and_old_request(self):
         h = Harness()
         offer = h.offer()
