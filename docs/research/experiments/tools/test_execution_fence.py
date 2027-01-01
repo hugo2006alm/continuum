@@ -340,6 +340,53 @@ class ExecutionFenceTests(unittest.TestCase):
         self.assertTrue(f.observe(ef.Context(2, 6, 99)))
         self.assertTrue(f.arm(baseline(f.context)))
 
+    def test_conflicting_transport_incarnation_retires_entire_observer_epoch(self):
+        for sequence in (1, 2, 20):
+            with self.subTest(sequence=sequence):
+                f = ready()
+                self.assertFalse(f.observe(ef.Context(1, sequence, 99)))
+                self.assertFalse(f.arm(baseline(f.context)))
+                for stale_seq in (2, 3, 21, 22):
+                    self.assertFalse(f.observe(ef.Context(1, stale_seq, 11)))
+                    self.assertFalse(f.arm(baseline(f.context)))
+                    self.assertIsNone(f.reserve(proposal(f), policy_validated=True))
+                self.assertTrue(f.observe(ef.Context(2, 1, 99)))
+                self.assertFalse(f.arm(baseline(f.context)))
+                self.assertTrue(f.observe(ef.Context(2, 2, 99)))
+                self.assertTrue(f.arm(baseline(f.context)))
+                self.assertIsNotNone(f.reserve(proposal(f), policy_validated=True))
+
+    def test_transport_conflict_keeps_outstanding_operation_quarantined(self):
+        for state in ("write_pending", "unissued", "issued"):
+            with self.subTest(state=state):
+                f = ready()
+                p = proposal(f)
+                reserve = f.reserve(p, policy_validated=True)
+                if state != "write_pending":
+                    self.assertTrue(commit(f, reserve))
+                if state == "issued":
+                    self.assertIsNotNone(f.take_marker(p, policy_revalidated=True))
+                self.assertFalse(f.observe(ef.Context(1, 2, 99)))
+                if state == "write_pending":
+                    self.assertIs(f.pending_write, reserve)
+                    self.assertTrue(commit(f, reserve))
+                self.assertEqual(f.status, ef.Status.QUARANTINED)
+                self.assertEqual(f.journal.pending, reserve.after.pending)
+                self.assertIsNone(f.take_marker(p, policy_revalidated=True))
+                self.assertFalse(f.observe(ef.Context(1, 3, 11)))
+                kind = (ef.SettlementKind.TERMINAL if state == "issued"
+                        else ef.SettlementKind.PROVEN_NOT_DISPATCHED)
+                clear = f.settle(receipt(reserve.after.pending, kind))
+                self.assertIsNotNone(clear)
+                self.assertTrue(commit(f, clear))
+                self.assertFalse(f.observe(ef.Context(1, 4, 11)))
+                self.assertFalse(f.may_consider_proposal)
+                self.assertTrue(f.observe(ef.Context(2, 1, 99)))
+                self.assertFalse(f.arm(baseline(f.context)))
+                self.assertTrue(f.observe(ef.Context(2, 2, 99)))
+                self.assertTrue(f.arm(baseline(f.context)))
+                self.assertIsNotNone(f.reserve(proposal(f), policy_validated=True))
+
     def test_serial_exhaustion_and_malformed_operation_rejected(self):
         serial = ef.LIMIT // 2
         operation = ef.Operation(serial, ef.Proposal(ef.Context(1, 1, 11), 1,

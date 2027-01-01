@@ -224,8 +224,14 @@ class Fence:
             # generation. The real observer must allocate a fresh epoch.
             self.invalidate()
             return False
-        if prior is not None and (context_key(context) <= context_key(prior) or
-                (context.epoch == prior.epoch and context.transport != prior.transport)):
+        if prior is not None and context.epoch == prior.epoch and context.transport != prior.transport:
+            # One epoch cannot describe two transport incarnations. Retire
+            # that entire epoch, not just the preceding frame; a queued old-
+            # transport frame with a larger sequence cannot restore permission.
+            self.invalidate()
+            self._context = None
+            return False
+        if prior is not None and context_key(context) <= context_key(prior):
             self.invalidate()
             return False
         discontinuity = prior is not None and (context.epoch != prior.epoch or
