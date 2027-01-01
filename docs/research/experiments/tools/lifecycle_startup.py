@@ -196,8 +196,14 @@ def read_record(stream):
                       parse_constant=lambda _value: invalid("nonfinite number"))
 
 
+class LedgerParser(argparse.ArgumentParser):
+    def error(self, message):
+        # argparse diagnostics can include private paths or pasted ledger data.
+        super().error("use --template or --review with a ledger on stdin")
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = LedgerParser(description=__doc__, allow_abbrev=False)
     command = parser.add_mutually_exclusive_group(required=True)
     command.add_argument("--template", action="store_true", help="emit unrun ledger")
     command.add_argument("--review", action="store_true", help="read redacted JSON from stdin")

@@ -171,6 +171,18 @@ class LifecycleStartupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             startup.reduce(record)
 
+    def test_cli_rejects_unexpected_arguments_without_echoing_them(self):
+        command = [sys.executable, str(Path(startup.__file__))]
+        for args in (["--review", r"C:\Users\PRIVATE_OWNER\ledger.json"],
+                     ["--review=PRIVATE_OWNER"], ["--PRIVATE_OWNER"],
+                     ["--rev"], ["--temp"]):
+            with self.subTest(args=args):
+                result = subprocess.run(command + args, input=b"", capture_output=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, b"")
+                self.assertNotIn(b"PRIVATE_OWNER", result.stderr)
+                self.assertIn(b"--review", result.stderr)
+
     def test_cli_and_invalid_json_fail_closed(self):
         command = [sys.executable, str(Path(startup.__file__))]
         template = subprocess.run(command + ["--template"], capture_output=True, check=True)
