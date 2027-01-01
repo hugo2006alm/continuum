@@ -273,6 +273,29 @@ class AudioPolicyTests(unittest.TestCase):
         self.assertEqual(h.model.owner, Owner.UNKNOWN)
         self.assertTrue(h.model.hold)
 
+    def test_equal_but_mistyped_duplicate_revokes_unadmitted_offer(self):
+        # Python considers True == 1 and 0 == 0.0. Validate before
+        # deduplicating, or a malformed observation can leave an offer live.
+        for nested, names in (
+            (False, ("epoch", "seq", "at", "oldest", "gates", "media", "correlation")),
+            (True, ("epoch", "token", "at", "correlation")),
+        ):
+            for name, delay in product(names, (0, ADMISSION_TTL)):
+                with self.subTest(nested=nested, field=name, delay=delay):
+                    h = Harness()
+                    offer = h.offer()
+                    self.assertIsNotNone(offer)
+                    frame = h.frame
+                    obj = frame.intent if nested else frame
+                    value = getattr(obj, name)
+                    wrong = int(value) if type(value) is bool else float(value)
+                    altered = replace(obj, **{name: wrong})
+                    bad = replace(frame, intent=altered) if nested else altered
+                    self.assertEqual(frame, bad)
+                    now = frame.at + delay
+                    self.assertIsNone(h.model.observe(bad, now))
+                    self.assertFalse(h.model.admit_replay(offer, now))
+
     def test_reversed_clock_and_malformed_input_fail_closed(self):
         h = Harness()
         self.assertIsNone(h.model.observe(h.frame, h.frame.at - 1))
