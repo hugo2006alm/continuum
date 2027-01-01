@@ -353,7 +353,11 @@ class Shadow:
         if frame.mode is not previous.mode:
             self._hold()
         if self.restore is not None and (
-                frame.media != self.restore[1] or not frame.gates
+                frame.media != self.restore[1]
+                # A retained identity alone is not proof the old media session
+                # is still relevant; silence can retain context but not claim.
+                or frame.render not in (Render.VERIFIED_MEDIA, Render.ACTIVE_SILENT)
+                or not frame.gates
                 or frame.owner is not Owner.PHONE or frame.local_call is not Call.CLEAR
                 or (self.restore[2] is None and frame.phone_call is not Call.ACTIVE)
                 or (self.restore[2] is not None and frame.phone_call is not Call.CLEAR)
