@@ -168,6 +168,7 @@ class Shadow:
         self.epoch = 0
         self.seq = 0
         self.baseline_at = 0
+        self.intent_after = 0       # actions must postdate the latest observed hold
         self.clock = 0
         self.highwater = 0
         self.active = None          # (intent, first qualifying timestamp, media)
@@ -186,6 +187,7 @@ class Shadow:
 
     def _invalidate(self):
         self.hold = True
+        self.intent_after = self.clock
         self.frame = None
         self.active = self.offer = self.flight = self.undo = self.restore = None
         self.flight_at = None
@@ -205,7 +207,7 @@ class Shadow:
         if self.flight is not None or (
                 self.epoch and frame.epoch > self.epoch):
             # A route may have changed while observation was discontinuous.
-            self.hold = True
+            self._hold()
         previous_highwater = self.highwater if frame.epoch == self.epoch else 0
         self.frame = frame
         self.epoch, self.seq = frame.epoch, frame.seq
@@ -217,7 +219,7 @@ class Shadow:
         self.need_baseline = False
         if frame.transition in (Transition.USER_OR_NATIVE_RETURN,
                                 Transition.COMPETING_HOST):
-            self.hold = True
+            self._hold()
 
     def _allowed(self, frame, request, now):
         if (not frame.gates or frame.owner not in (Owner.PC, Owner.PHONE)
@@ -226,7 +228,7 @@ class Shadow:
                 or frame.phone_call is not Call.CLEAR
                 or frame.oldest < self.baseline_at
                 or now - frame.oldest > FRESH
-                or request.at <= self.baseline_at
+                or request.at <= max(self.baseline_at, self.intent_after)
                 or now - request.at > INTENT_TTL):
             return False
         if request.kind is Kind.SELECT:
@@ -305,9 +307,9 @@ class Shadow:
                 self.response_seen = False
                 self.undo = None
                 if flight.intent.kind is Kind.WINDOWS_UNDO:
-                    self.hold = True
+                    self._hold()
                 elif flight.intent.kind is Kind.SELECT and frame.owner is Owner.PHONE:
-                    self.hold = True
+                    self._hold()
                 else:
                     self.undo = (flight, frame.at)
                     if flight.intent.kind in (Kind.SELECT, Kind.EXPLICIT_MEDIA):
@@ -413,6 +415,7 @@ class Shadow:
 
     def _hold(self):
         self.hold = True
+        self.intent_after = self.clock
         self.active = self.offer = self.flight = self.undo = self.restore = None
         self.flight_at = None
         self.response_seen = False
