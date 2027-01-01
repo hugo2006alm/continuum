@@ -152,6 +152,12 @@ def valid_frame(frame):
     return request.correlation == 0
 
 
+def protected(frame):
+    return (not frame.gates or frame.owner not in (Owner.PC, Owner.PHONE)
+            or frame.local_call is not Call.CLEAR
+            or frame.phone_call is not Call.CLEAR)
+
+
 class Shadow:
     """Single-consumer reducer over hypothetical complete observation frames.
 
@@ -168,7 +174,7 @@ class Shadow:
         self.epoch = 0
         self.seq = 0
         self.baseline_at = 0
-        self.intent_after = 0       # actions must postdate the latest observed hold
+        self.intent_after = 0       # actions must postdate the latest hold/recovery barrier
         self.clock = 0
         self.highwater = 0
         self.active = None          # (intent, first qualifying timestamp, media)
@@ -222,10 +228,7 @@ class Shadow:
             self._hold()
 
     def _allowed(self, frame, request, now):
-        if (not frame.gates or frame.owner not in (Owner.PC, Owner.PHONE)
-                or frame.owner is request.target
-                or frame.local_call is not Call.CLEAR
-                or frame.phone_call is not Call.CLEAR
+        if (protected(frame) or frame.owner is request.target
                 or frame.oldest < self.baseline_at
                 or now - frame.oldest > FRESH
                 or request.at <= max(self.baseline_at, self.intent_after)
@@ -347,9 +350,13 @@ class Shadow:
                                         Transition.COMPETING_HOST):
             self._hold()
 
-        unsafe = (not frame.gates or frame.owner not in (Owner.PC, Owner.PHONE)
-                  or frame.local_call is not Call.CLEAR
-                  or frame.phone_call is not Call.CLEAR)
+        unsafe = protected(frame)
+        if not unsafe and protected(previous):
+            # An unseen queued request can predate the first proof of recovery.
+            # Do not let a protected interval turn old demand into a delayed claim.
+            # This barrier alone does not set manual hold or erase verified
+            # call-end restoration context, which requires a separate fresh intent.
+            self.intent_after = self.clock
         if frame.mode is not previous.mode:
             self._hold()
         if self.restore is not None and (

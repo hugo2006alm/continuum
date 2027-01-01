@@ -612,6 +612,43 @@ class AudioPolicyTests(unittest.TestCase):
         fresh = h.start(token=3, kind=Kind.SELECT)
         self.assertIsNotNone(fresh)
 
+    def test_unseen_requests_created_during_protected_period_are_not_deferred(self):
+        for unsafe in (dict(phone_call=Call.ACTIVE), dict(phone_call=Call.POSSIBLE),
+                       dict(local_call=Call.UNKNOWN), dict(local_call=Call.ACTIVE),
+                       dict(gates=False)):
+            for kind in (Kind.SELECT, Kind.EXPLICIT_MEDIA, Kind.CALIBRATED_MEDIA):
+                for arrival in ("recovery", "later"):
+                    with self.subTest(unsafe=unsafe, kind=kind, arrival=arrival):
+                        h = Harness()
+                        self.assertIsNone(h.step(**unsafe))
+                        # No intent was observed during the protected period.
+                        request = Intent(h.frame.epoch, 1, h.frame.at, kind)
+                        recovery = dict(local_call=Call.CLEAR, phone_call=Call.CLEAR, gates=True)
+                        if arrival == "recovery":
+                            recovery["intent"] = request
+                        self.assertIsNone(h.step(**recovery))
+                        if arrival == "later":
+                            self.assertIsNone(h.step(intent=request))
+                        for _ in range(DWELL // 100):
+                            self.assertIsNone(h.step())
+                        # Fresh action after verified recovery is still allowed.
+                        fresh = h.start(token=2, kind=kind)
+                        if kind is not Kind.SELECT:
+                            self.assertIsNone(fresh)
+                            fresh = h.complete_dwell()
+                        self.assertIsNotNone(fresh)
+                        h.admit(fresh)
+                        h.confirm(fresh)
+                        self.assertEqual(h.model.owner, Owner.PC)
+
+    def test_first_safe_frame_timestamp_is_not_new_intent(self):
+        h = Harness()
+        self.assertIsNone(h.step(phone_call=Call.ACTIVE))
+        request = Intent(h.frame.epoch, 1, h.frame.at + 100, Kind.SELECT)
+        self.assertIsNone(h.step(phone_call=Call.CLEAR, intent=request))
+        self.assertIsNone(h.step())
+        self.assertIsNotNone(h.start(token=2, kind=Kind.SELECT))
+
     def test_return_call_and_confirmation_order_permutations(self):
         # Every order of a native return, phone-call signal, transaction
         # confirmation and response. No new proposal; native return always
