@@ -542,6 +542,42 @@ class AudioPolicyTests(unittest.TestCase):
         for _ in range(10):
             self.assertIsNone(h.step())
 
+    def test_queued_explicit_intent_before_native_return_cannot_reclaim(self):
+        for kind in (Kind.SELECT, Kind.EXPLICIT_MEDIA):
+            with self.subTest(kind=kind):
+                h = Harness(owner=Owner.PC)
+                h.step()
+                stale = Intent(h.frame.epoch, 1, h.frame.at, kind)
+                self.assertIsNone(h.step(owner=Owner.PHONE,
+                                         transition=Transition.USER_OR_NATIVE_RETURN))
+                self.assertTrue(h.model.hold)
+                # Previously unseen token, but the action predates the native return.
+                self.assertIsNone(h.step(intent=stale))
+                for _ in range(DWELL // 100):
+                    self.assertIsNone(h.step())
+                self.assertTrue(h.model.hold)
+                fresh = h.start(token=2, kind=kind)
+                if kind is Kind.EXPLICIT_MEDIA:
+                    self.assertIsNone(fresh)
+                    fresh = h.complete_dwell()
+                self.assertIsNotNone(fresh)
+                h.admit(fresh)
+                h.confirm(fresh)
+                self.assertFalse(h.model.hold)
+
+    def test_queued_selection_before_failed_response_is_retired(self):
+        h = Harness()
+        offer = h.offer()
+        h.admit(offer)
+        self.assertIsNone(h.step())
+        queued = Intent(h.frame.epoch, 2, h.frame.at, Kind.SELECT)
+        self.assertTrue(h.model.reply_replay(offer, False, h.frame.at + 1))
+        self.assertTrue(h.model.hold)
+        self.assertIsNone(h.step(intent=queued))
+        self.assertTrue(h.model.hold)
+        fresh = h.start(token=3, kind=Kind.SELECT)
+        self.assertIsNotNone(fresh)
+
     def test_return_call_and_confirmation_order_permutations(self):
         # Every order of a native return, phone-call signal, transaction
         # confirmation and response. No new proposal; native return always
