@@ -31,6 +31,8 @@ With a separately prepared redacted JSON ledger, send its UTF-8 bytes to the too
 python docs/research/experiments/tools/lifecycle_startup.py --review < lifecycle-ledger.json
 ```
 
+Use the full option names. The reviewer takes no filename argument and reports invalid arguments without echoing their contents. Never put private data on the command line; the shell may retain it.
+
 Each series fixes three ordered slots and records only its contiguous attempted prefix. `origin` is `not_run`, `synthetic` or `physical`. `scope_reviewed` attests an independent review of the actual scope and observations; `matched_conditions_reviewed` attests review of the paired control/candidate conditions. Use null for missing or unobserved values, not false or zero. `status: complete` means the intended observation window completed, even when expected behavior failed; `failed` and `interrupted` remain in the denominator. The start-relative observation end `end_ms` is bounded to ten minutes; larger or interrupted trials must retain their incomplete result and be explained separately.
 
 Every attempted row contains the following fields:
