@@ -422,6 +422,40 @@ class AudioPolicyTests(unittest.TestCase):
         self.assertIsNone(h.confirm(offer))
         self.assertEqual(h.model.owner, Owner.PC)
 
+    def test_no_post_call_restore_after_prior_media_stops_or_becomes_unknown(self):
+        for interruption in (Render.IDLE, Render.UNKNOWN, Render.SYSTEM_OR_ALERT,
+                             Render.UNATTRIBUTED_SIGNAL):
+            for stage in ("transfer", "during", "end", "after"):
+                with self.subTest(interruption=interruption, stage=stage):
+                    h = Harness(owner=Owner.PC)
+                    self.assertIsNone(h.step(owner=Owner.PHONE, phone_call=Call.ACTIVE,
+                                             transition=Transition.PHONE_CALL_TRANSFER,
+                                             correlation=42, render=(interruption if stage == "transfer"
+                                                                     else Render.VERIFIED_MEDIA)))
+                    if stage == "during":
+                        self.assertIsNone(h.step(render=interruption))
+                    self.assertIsNone(h.step(phone_call=Call.CLEAR, transition=Transition.PHONE_CALL_END,
+                                             correlation=42, render=(interruption if stage == "end"
+                                                                     else Render.VERIFIED_MEDIA)))
+                    if stage == "after":
+                        self.assertIsNone(h.step(render=interruption))
+                    self.assertIsNone(h.step(render=Render.VERIFIED_MEDIA))
+                    self.assertIsNone(h.start(kind=Kind.RESTORE_MEDIA, correlation=42))
+                    for _ in range(DWELL // 100):
+                        self.assertIsNone(h.step())
+
+    def test_retained_silent_media_requires_fresh_verified_demand_for_restore(self):
+        h = Harness(owner=Owner.PC)
+        self.assertIsNone(h.step(owner=Owner.PHONE, phone_call=Call.ACTIVE,
+                                 transition=Transition.PHONE_CALL_TRANSFER,
+                                 correlation=42, render=Render.ACTIVE_SILENT))
+        self.assertIsNone(h.step(render=Render.ACTIVE_SILENT))
+        self.assertIsNone(h.step(phone_call=Call.CLEAR, transition=Transition.PHONE_CALL_END,
+                                 correlation=42, render=Render.ACTIVE_SILENT))
+        self.assertIsNone(h.start(kind=Kind.RESTORE_MEDIA, correlation=42,
+                                  render=Render.VERIFIED_MEDIA))
+        self.assertIsNotNone(h.complete_dwell())
+
     def test_no_post_call_restore_if_call_end_unproven(self):
         h = Harness(owner=Owner.PC)
         self.assertIsNone(h.step(owner=Owner.PHONE, phone_call=Call.ACTIVE,
